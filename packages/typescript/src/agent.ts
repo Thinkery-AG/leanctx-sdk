@@ -407,7 +407,7 @@ export class AgentContext {
   }
 
   private async start(): Promise<this> {
-    const result = await this.exchangeRaw({ op: "hello", schema_version: AGENT_TOOLS_SCHEMA_VERSION, transport_version: AGENT_TOOLS_TRANSPORT_VERSION, agent_tools_interface_version: AGENT_TOOLS_INTERFACE_VERSION, sdk_version: "1.3.0" }, true, this.handshakeTimeout);
+    const result = await this.exchangeRaw({ op: "hello", schema_version: AGENT_TOOLS_SCHEMA_VERSION, transport_version: AGENT_TOOLS_TRANSPORT_VERSION, agent_tools_interface_version: AGENT_TOOLS_INTERFACE_VERSION, sdk_version: "1.4.0" }, true, this.handshakeTimeout);
     this.acceptHello(result);
     this.helloAccepted = true;
     this.removePolicy();

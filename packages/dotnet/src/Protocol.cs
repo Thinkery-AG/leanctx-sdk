@@ -10,7 +10,7 @@ namespace Thinkery.LeanCtx;
 /// <summary>Stable protocol and package constants.</summary>
 public static class Constants
 {
-    public const string __version__ = "1.3.0";
+    public const string __version__ = "1.4.0";
     public const int SCHEMA_VERSION = 1;
     public const int TRANSPORT_VERSION = 1;
     public const string ENGINE_INTERFACE_VERSION = "1.0.0";

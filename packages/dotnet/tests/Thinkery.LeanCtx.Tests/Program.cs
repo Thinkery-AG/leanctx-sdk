@@ -58,7 +58,7 @@ internal static class Program
 
     private static void ConstantsTest()
     {
-        Equal("1.3.0", Constants.__version__);
+        Equal("1.4.0", Constants.__version__);
         Equal("1.0.0", Constants.ENGINE_INTERFACE_VERSION);
         Equal("1.0.0", Constants.AGENT_TOOLS_INTERFACE_VERSION);
         Equal("3.12.23", Constants.SUPPORTED_AGENT_TOOLS_ENGINE_VERSION);

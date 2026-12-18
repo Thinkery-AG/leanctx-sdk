@@ -838,7 +838,7 @@ fn agent_storage_root_replaces_inherited_stores_and_is_kept_on_reconnect(
     // Inherited store variables reach the instance unless a root replaces them.
     std::env::set_var("LEAN_CTX_DATA_DIR", base.join("inherited"));
     let opened = AgentContext::builder(&base)
-        .instance_binary(&script)
+        .instance_binary(script)
         .timeout(Duration::from_secs(5))
         .storage_root(&store)
         .telemetry(false)

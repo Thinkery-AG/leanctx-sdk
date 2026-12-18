@@ -52,7 +52,8 @@ jobs:
 
   source-contract:
     needs: pairing-contract
-    runs-on: ubuntu-latest
+    # Python 3.9 is not provided for the ubuntu-latest image (Ubuntu 26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       PYTHONPATH: src:.
@@ -307,7 +308,7 @@ jobs:
     steps:
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - run: |
-          test "$(git ls-remote "https://github.com/$ENGINE_RELEASE_REPOSITORY.git" "refs/tags/$ENGINE_TAG^{}" | awk '{print $1}')" = "$ENGINE_COMMIT"
+          test "$(git ls-remote "https://github.com/$ENGINE_RELEASE_REPOSITORY.git" "refs/tags/$ENGINE_TAG" "refs/tags/$ENGINE_TAG^{}" | awk -v ref="refs/tags/$ENGINE_TAG" '$2 == ref "^{}" {peeled=$1} $2 == ref {tag=$1} END {print (peeled != "" ? peeled : tag)}')" = "$ENGINE_COMMIT"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --remote-name "$ENGINE_RELEASE_DOWNLOAD_URL/$ENGINE_LINUX_ASSET"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --remote-name "$ENGINE_RELEASE_DOWNLOAD_URL/SHA256SUMS"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --remote-name "$ENGINE_RELEASE_DOWNLOAD_URL/SHA256SUMS.sig"
@@ -348,7 +349,7 @@ jobs:
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - run: test "$(uname -m)" = arm64
       - run: |
-          test "$(git ls-remote "https://github.com/$ENGINE_RELEASE_REPOSITORY.git" "refs/tags/$ENGINE_TAG^{}" | awk '{print $1}')" = "$ENGINE_COMMIT"
+          test "$(git ls-remote "https://github.com/$ENGINE_RELEASE_REPOSITORY.git" "refs/tags/$ENGINE_TAG" "refs/tags/$ENGINE_TAG^{}" | awk -v ref="refs/tags/$ENGINE_TAG" '$2 == ref "^{}" {peeled=$1} $2 == ref {tag=$1} END {print (peeled != "" ? peeled : tag)}')" = "$ENGINE_COMMIT"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --remote-name "$ENGINE_RELEASE_DOWNLOAD_URL/$ENGINE_MACOS_ASSET"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --remote-name "$ENGINE_RELEASE_DOWNLOAD_URL/SHA256SUMS"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --remote-name "$ENGINE_RELEASE_DOWNLOAD_URL/SHA256SUMS.sig"
