@@ -429,7 +429,8 @@ jobs:
 
   installed-engine-contract:
     needs: [pairing-contract, engine-artifact, sdk-artifact]
-    runs-on: ubuntu-latest
+    # Python 3.9 is not provided for the ubuntu-latest image (Ubuntu 26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
