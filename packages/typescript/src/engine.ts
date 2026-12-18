@@ -22,6 +22,7 @@ import {
   UnsupportedInstanceError,
   ValidationError,
 } from "./errors.js";
+import { instanceEnvironment, validateStorageRoot, validateTelemetry } from "./instance_storage.js";
 import {
   canonicalBytes,
   ContextFailure,
@@ -296,6 +297,17 @@ export type SubprocessInstanceClientOptions = Readonly<{
   /** @deprecated since 1.3.0, use instanceBinary */
   engineBinary?: string;
   timeout?: number;
+  /**
+   * Absolute directory the instance keeps every store in (config, data, state,
+   * cache, and a private home); its parent must exist. The SDK creates the
+   * directories (0700, owned by this user, never symlinks) and sets only
+   * LEAN_CTX_{CONFIG,DATA,STATE,CACHE}_DIR, HOME, USERPROFILE and the XDG base
+   * variables (APPDATA/LOCALAPPDATA on Windows) inside it. Unset: the account's
+   * default locations.
+   */
+  storageRoot?: string;
+  /** `false` sets DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0 for the instance. Default `true`. */
+  telemetry?: boolean;
 }>;
 
 /** Resolve `instanceBinary`, accepting the deprecated `engineBinary` key. */
@@ -315,6 +327,10 @@ export class SubprocessInstanceClient implements InstanceClient {
   /** @deprecated since 1.3.0, use instanceBinary */
   get engineBinary(): string { return this.instanceBinary; }
   readonly timeout: number;
+  /** Host-selected storage root, or undefined for the account's default locations. */
+  readonly storageRoot: string | undefined;
+  /** `false`: the instance runs with DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0. */
+  readonly telemetry: boolean;
   private lastSessionContainmentValue: SessionContainment = "unavailable";
   /**
    * How the process tree of the most recent completed Engine run was contained (see
@@ -331,6 +347,8 @@ export class SubprocessInstanceClient implements InstanceClient {
     if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0.1 || timeout > 120) throw new ConfigurationError("timeout must be between 0.1 and 120 seconds");
     this.instanceBinary = resolveInstanceBinary(options);
     this.timeout = timeout;
+    this.storageRoot = validateStorageRoot(options.storageRoot);
+    this.telemetry = validateTelemetry(options.telemetry);
   }
 
   async contextView(plan: ContextPlan): Promise<ContextView> {
@@ -634,6 +652,9 @@ export class SubprocessInstanceClient implements InstanceClient {
     if (jsonFile === undefined) throw new InstanceProtocolError("LeanCTX instance request input is missing");
     const argv = [binary, "engine", operation, "--project-root", projectRoot, "--json-file", jsonFile, ...extraArgs];
     const env: Record<string, string> = { LC_ALL: "C", LANG: "C", TZ: "UTC", PYTHONHASHSEED: "0" };
+    // Host-selected storage root and telemetry opt-out: a fixed allowlist, empty
+    // unless the host set the options.
+    Object.assign(env, instanceEnvironment(this.storageRoot, this.telemetry));
     // Ask the Engine to contain its session: on POSIX it runs as its own session starter,
     // on Windows it joins a kill-on-close job. An Engine without the mode ignores the
     // variable and acknowledges nothing.

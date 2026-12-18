@@ -1,5 +1,6 @@
 package com.thinkery.leanctx;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -37,6 +38,25 @@ public final class ContextSession {
 
     public ContextSession(String task, String projectRoot, String sessionId, String taskId,
                           boolean failOpen, InstanceClient engine) {
+        this(task, projectRoot, sessionId, taskId, failOpen, engine, null, true);
+    }
+
+    /**
+     * @param storageRoot host-selected directory the default instance client keeps
+     *     every store in, or null for the account's default locations; see
+     *     {@link SubprocessInstanceClient#SubprocessInstanceClient(String, double, Path, boolean)}
+     * @param telemetry false opts the default instance client out of telemetry
+     * @throws ConfigurationError when {@code engine} is given together with a
+     *     storage root or {@code telemetry == false}: set them on that client instead
+     */
+    public ContextSession(String task, String projectRoot, String sessionId, String taskId,
+                          boolean failOpen, InstanceClient engine, Path storageRoot,
+                          boolean telemetry) {
+        if (engine != null && (storageRoot != null || !telemetry)) {
+            throw new ConfigurationError(
+                    "storage_root and telemetry configure the default instance client; "
+                            + "set them on the instance client passed as instance=");
+        }
         this.task = Protocol.text(task, "task", Protocol.MAX_TASK_BYTES, false);
         this.projectRoot = projectRoot;
         this.sessionId = sessionId == null ? runtimeId("session")
@@ -44,7 +64,81 @@ public final class ContextSession {
         this.taskId = taskId == null ? runtimeId("task")
                 : Protocol.text(taskId, "task_id", Protocol.MAX_REF_BYTES);
         this.failOpen = failOpen;
-        this.engine = engine == null ? new SubprocessInstanceClient() : engine;
+        this.engine = engine != null ? engine
+                : storageRoot == null && telemetry ? new SubprocessInstanceClient()
+                : new SubprocessInstanceClient("lean-ctx", 30.0, storageRoot, telemetry);
+    }
+
+    /** Builder for the session options, including the default client's storage root and telemetry. */
+    public static Builder builder(String task) {
+        return new Builder(task);
+    }
+
+    /** Fluent construction of a {@link ContextSession}; validated by {@link #build()}. */
+    public static final class Builder {
+        private final String task;
+        private String projectRoot;
+        private String sessionId;
+        private String taskId;
+        private boolean failOpen;
+        private InstanceClient instance;
+        private Path storageRoot;
+        private boolean telemetry = true;
+
+        private Builder(String task) {
+            this.task = task;
+        }
+
+        public Builder projectRoot(String projectRoot) {
+            this.projectRoot = projectRoot;
+            return this;
+        }
+
+        public Builder projectRoot(Path projectRoot) {
+            this.projectRoot = projectRoot == null ? null : projectRoot.toString();
+            return this;
+        }
+
+        public Builder sessionId(String sessionId) {
+            this.sessionId = sessionId;
+            return this;
+        }
+
+        public Builder taskId(String taskId) {
+            this.taskId = taskId;
+            return this;
+        }
+
+        public Builder failOpen(boolean failOpen) {
+            this.failOpen = failOpen;
+            return this;
+        }
+
+        /** An explicit instance client; then storage root and telemetry belong on that client. */
+        public Builder instance(InstanceClient instance) {
+            this.instance = instance;
+            return this;
+        }
+
+        public Builder storageRoot(Path storageRoot) {
+            this.storageRoot = storageRoot;
+            return this;
+        }
+
+        public Builder storageRoot(String storageRoot) {
+            this.storageRoot = storageRoot == null ? null : InstanceStorage.validateStorageRoot(storageRoot);
+            return this;
+        }
+
+        public Builder telemetry(boolean telemetry) {
+            this.telemetry = telemetry;
+            return this;
+        }
+
+        public ContextSession build() {
+            return new ContextSession(task, projectRoot, sessionId, taskId, failOpen, instance,
+                    storageRoot, telemetry);
+        }
     }
 
     public static ContextSession open(String task) {

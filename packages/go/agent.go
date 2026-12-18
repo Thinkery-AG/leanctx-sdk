@@ -192,6 +192,12 @@ type AgentContextOptions struct {
 	EngineBinary string
 	Timeout      time.Duration
 	GitLabSource *GitLabSource
+	// StorageRoot places every instance store inside this absolute directory
+	// (created 0700 if missing; its parent must exist) and replaces inherited
+	// LEAN_CTX_*_DIR variables. "" keeps the defaults.
+	StorageRoot string
+	// DisableTelemetry sets DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0.
+	DisableTelemetry bool
 }
 
 // GitLabSource selects a host-owned GitLab CLI source for one Agent Tools session.
@@ -274,7 +280,10 @@ type AgentContext struct {
 	// Deprecated: use InstanceBinary. Mirrors InstanceBinary as opened.
 	EngineBinary string
 	Timeout      time.Duration
-	gitlabSource *GitLabSource
+	// StorageRoot and DisableTelemetry as opened (see AgentContextOptions).
+	StorageRoot      string
+	DisableTelemetry bool
+	gitlabSource     *GitLabSource
 
 	// exchangeSlot admits one exchange at a time. It is a channel, not a
 	// mutex, so that a waiting call still honours its own context and deadline.
@@ -410,6 +419,10 @@ func OpenAgentContext(ctx context.Context, projectRoot string, options ...AgentC
 	if timeout < 100*time.Millisecond || timeout > 120*time.Second {
 		return nil, NewConfigurationError("timeout must be between 0.1 and 120 seconds")
 	}
+	storageRoot, err := validateStorageRoot(option.StorageRoot)
+	if err != nil {
+		return nil, err
+	}
 	binary := option.InstanceBinary
 	if binary == "" {
 		binary = option.EngineBinary
@@ -417,7 +430,7 @@ func OpenAgentContext(ctx context.Context, projectRoot string, options ...AgentC
 	if binary == "" {
 		binary = "lean-ctx"
 	}
-	client := &AgentContext{ProjectRoot: root, Task: option.Task, Permissions: option.Permissions, ExecutionPolicy: policy, InstanceBinary: binary, EngineBinary: binary, Timeout: timeout, gitlabSource: selectedGitLab, stderrDone: make(chan struct{}), exchangeSlot: make(chan struct{}, 1), shutdownDone: make(chan struct{})}
+	client := &AgentContext{ProjectRoot: root, Task: option.Task, Permissions: option.Permissions, ExecutionPolicy: policy, InstanceBinary: binary, EngineBinary: binary, Timeout: timeout, StorageRoot: storageRoot, DisableTelemetry: option.DisableTelemetry, gitlabSource: selectedGitLab, stderrDone: make(chan struct{}), exchangeSlot: make(chan struct{}, 1), shutdownDone: make(chan struct{})}
 	if err := client.start(ctx); err != nil {
 		client.terminate()
 		return nil, err
@@ -504,6 +517,11 @@ func (a *AgentContext) start(ctx context.Context) error {
 				command.Env = append(command.Env, name+"="+value)
 			}
 		}
+	}
+	// An explicit storage root or telemetry opt-out replaces the inherited
+	// store variables above: a fixed allowlist, nothing added for the defaults.
+	if command.Env, err = withInstanceEnvironment(command.Env, a.StorageRoot, a.DisableTelemetry); err != nil {
+		return err
 	}
 	configureProcessGroup(command)
 	requestSessionContainment(command)
@@ -935,6 +953,10 @@ var admittedInstancePairs = []struct {
 	{"1.0.0", 1, 1, "3.12.0"},
 	{"1.0.0", 1, 1, "3.12.1"},
 	{"1.0.0", 1, 1, "3.12.2"},
+	{"1.0.0", 1, 1, "3.12.3"},
+	{"1.0.0", 1, 1, "3.12.6"},
+	{"1.0.0", 1, 1, "3.12.7"},
+	{"1.0.0", 1, 1, "3.12.23"},
 }
 
 // agent-tools-compatibility: end
@@ -1457,6 +1479,9 @@ func NewAsyncAgentContext(projectRoot string, options ...AgentContextOptions) (*
 		return nil, err
 	}
 	option.GitLabSource = selectedGitLab
+	if option.StorageRoot, err = validateStorageRoot(option.StorageRoot); err != nil {
+		return nil, err
+	}
 	return &AsyncAgentContext{root: projectRoot, options: option}, nil
 }
 

@@ -13,6 +13,11 @@ import tempfile
 import time
 from typing import Any, Mapping, Optional, Protocol, Sequence, Tuple, Union, cast
 
+from ._instance_storage import (
+    instance_environment,
+    validate_storage_root,
+    validate_telemetry,
+)
 from .errors import (
     ArtifactIntegrityError,
     CompatibilityError,
@@ -567,10 +572,18 @@ class SubprocessInstanceClient:
         *,
         timeout: float = 30.0,
         engine_binary: Optional[Union[str, os.PathLike]] = None,
+        storage_root: Optional[Union[str, os.PathLike]] = None,
+        telemetry: bool = True,
     ):
         binary = _deprecation.renamed_kwarg(
             "engine_binary", engine_binary, "instance_binary", instance_binary, None
         )
+        #: Host-selected directory the instance keeps every store in (config,
+        #: data, state, cache, and a private home), or None for the account's
+        #: default locations. See ``_instance_storage``.
+        self.storage_root = validate_storage_root(storage_root)
+        #: False sets DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0 for the instance.
+        self.telemetry = validate_telemetry(telemetry)
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))
@@ -834,6 +847,9 @@ class SubprocessInstanceClient:
             "TZ": "UTC",
             "PYTHONHASHSEED": "0",
         }
+        # Host-selected storage root and telemetry opt-out: a fixed allowlist,
+        # empty unless the host set the options.
+        env.update(instance_environment(self.storage_root, self.telemetry))
         # Ask the instance to contain its session: on POSIX it runs as its own
         # session starter, on Windows it joins a kill-on-close job. An instance
         # without the mode ignores the variable and acknowledges nothing.

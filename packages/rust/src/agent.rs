@@ -19,6 +19,7 @@ use crate::errors::{
     InstanceProtocolError, InstanceTimeout, InstanceUnavailable, SdkResult,
     UnsupportedCapabilityError, ValidationError,
 };
+use crate::instance_storage::InstanceStorage;
 use crate::process::terminate_process_tree;
 use crate::protocol::{
     canonical_bytes, contained, existing_directory, json_integer, strict_json_loads,
@@ -28,8 +29,8 @@ use crate::protocol::{
 pub const AGENT_TOOLS_INTERFACE_VERSION: &str = "1.0.0";
 pub const AGENT_TOOLS_SCHEMA_VERSION: u64 = 1;
 pub const AGENT_TOOLS_TRANSPORT_VERSION: u64 = 1;
-// Paired with LeanCTX 3.12.2 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1).
-pub const SUPPORTED_AGENT_TOOLS_INSTANCE_VERSION: &str = "3.12.2";
+// Paired with LeanCTX 3.12.23 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7).
+pub const SUPPORTED_AGENT_TOOLS_INSTANCE_VERSION: &str = "3.12.23";
 // The (interface, schema, transport, engine) pairs a hello is accepted for: the
 // rows of contracts/agent-tools-compatibility-v1.json, mirrored here and held
 // equal to it by scripts/check_language_versions.py. A pair that is not a row
@@ -43,6 +44,10 @@ const ADMITTED_ENGINE_PAIRS: &[(&str, u64, u64, &str)] = &[
     ("1.0.0", 1, 1, "3.12.0"),
     ("1.0.0", 1, 1, "3.12.1"),
     ("1.0.0", 1, 1, "3.12.2"),
+    ("1.0.0", 1, 1, "3.12.3"),
+    ("1.0.0", 1, 1, "3.12.6"),
+    ("1.0.0", 1, 1, "3.12.7"),
+    ("1.0.0", 1, 1, "3.12.23"),
 ];
 // agent-tools-compatibility: end
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
@@ -334,6 +339,8 @@ pub struct AgentContextBuilder {
     instance_binary: Option<PathBuf>,
     timeout: Duration,
     gitlab_source: Option<GitLabSource>,
+    storage_root: Option<PathBuf>,
+    telemetry: bool,
 }
 
 impl AgentContextBuilder {
@@ -346,6 +353,8 @@ impl AgentContextBuilder {
             instance_binary: None,
             timeout: Duration::from_secs(30),
             gitlab_source: None,
+            storage_root: None,
+            telemetry: true,
         }
     }
 
@@ -384,8 +393,25 @@ impl AgentContextBuilder {
         self
     }
 
+    /// Keeps every instance store inside `root`; see
+    /// [`crate::SubprocessInstanceClient::with_storage_root`] for the rules.
+    /// It is validated by [`Self::open`] and [`Self::open_async`], and it
+    /// replaces any `LEAN_CTX_*_DIR` inherited from this process.
+    pub fn storage_root(mut self, root: impl AsRef<Path>) -> Self {
+        self.storage_root = Some(root.as_ref().to_owned());
+        self
+    }
+
+    /// `false` starts the instance with `DO_NOT_TRACK=1` and
+    /// `LEAN_CTX_TELEMETRY=0`. The default, `true`, adds nothing.
+    pub fn telemetry(mut self, telemetry: bool) -> Self {
+        self.telemetry = telemetry;
+        self
+    }
+
     pub fn open(self) -> SdkResult<AgentContext> {
-        AgentContext::open_with_policy_and_gitlab_source(
+        let storage = InstanceStorage::new(self.storage_root.as_deref(), self.telemetry)?;
+        AgentContext::open_with_gitlab_source_hook(
             self.project_root,
             self.task,
             self.permissions,
@@ -393,10 +419,13 @@ impl AgentContextBuilder {
             self.instance_binary,
             self.timeout,
             self.gitlab_source,
+            storage,
+            |_| {},
         )
     }
 
     pub async fn open_async(self) -> SdkResult<crate::async_agent::AsyncAgentContext> {
+        let storage = InstanceStorage::new(self.storage_root.as_deref(), self.telemetry)?;
         crate::async_agent::AsyncAgentContext::open_with_configuration_and_gitlab_source(
             self.project_root,
             self.task,
@@ -405,6 +434,7 @@ impl AgentContextBuilder {
             self.instance_binary,
             self.timeout,
             self.gitlab_source,
+            storage,
         )
         .await
     }
@@ -512,6 +542,7 @@ pub struct AgentContext {
     instance_binary: PathBuf,
     timeout: Duration,
     gitlab_source: Option<GitLabSource>,
+    storage: InstanceStorage,
     capabilities: Vec<String>,
     state: Arc<AgentState>,
 }
@@ -748,6 +779,7 @@ impl AgentContext {
             instance_binary,
             timeout,
             gitlab_source,
+            InstanceStorage::default(),
             |_| {},
         )
     }
@@ -761,6 +793,7 @@ impl AgentContext {
         instance_binary: Option<PathBuf>,
         timeout: Duration,
         gitlab_source: Option<GitLabSource>,
+        storage: InstanceStorage,
         on_spawn: F,
     ) -> SdkResult<Self>
     where
@@ -779,6 +812,8 @@ impl AgentContext {
             )));
         }
         let binary = resolve_binary(instance_binary.as_deref())?;
+        // Prepared before the policy file exists, so a refused root leaves nothing behind.
+        let storage_env = storage.environment()?;
         let policy_path = write_policy(&permissions, &execution_policy, gitlab_source.as_ref())?;
         let mut command = Command::new(&binary);
         command
@@ -816,6 +851,11 @@ impl AgentContext {
                     command.env(name, value);
                 }
             }
+        }
+        // An explicit storage root or telemetry opt-out replaces the inherited
+        // store variables above: a fixed allowlist, empty for the defaults.
+        for (name, value) in storage_env {
+            command.env(name, value);
         }
         #[cfg(unix)]
         {
@@ -884,6 +924,7 @@ impl AgentContext {
             instance_binary: binary,
             timeout,
             gitlab_source,
+            storage,
             capabilities: Vec::new(),
             state,
         };
@@ -947,6 +988,20 @@ impl AgentContext {
 
     pub fn gitlab_source(&self) -> Option<&GitLabSource> {
         self.gitlab_source.as_ref()
+    }
+
+    /// The validated storage root, or `None` for the account's default stores.
+    pub fn storage_root(&self) -> Option<&Path> {
+        self.storage.root()
+    }
+
+    /// Whether the instance may send telemetry.
+    pub fn telemetry(&self) -> bool {
+        self.storage.telemetry()
+    }
+
+    pub(crate) fn storage(&self) -> &InstanceStorage {
+        &self.storage
     }
 
     pub fn capabilities(&self) -> &[String] {
@@ -1235,7 +1290,7 @@ impl AgentContext {
 
     pub fn reconnect(&self) -> SdkResult<Self> {
         self.close()?;
-        Self::open_with_policy_and_gitlab_source(
+        Self::open_with_gitlab_source_hook(
             &self.project_root,
             &self.task,
             self.permissions,
@@ -1243,6 +1298,8 @@ impl AgentContext {
             Some(self.instance_binary.clone()),
             self.timeout,
             self.gitlab_source.clone(),
+            self.storage.clone(),
+            |_| {},
         )
     }
 

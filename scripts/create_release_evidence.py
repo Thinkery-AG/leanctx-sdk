@@ -24,41 +24,41 @@ REQUIRED_FILES = (
 
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_ENGINE_COMMIT = "ffe6e95c34babc2d42a6a1cd60833c352e928b52"
+_ENGINE_COMMIT = "e1f2b1ab0a3ac43df69ae360c8bc754cf2ce2865"
 _ENGINE_LINUX_SHA256 = (
-    "ddcad2c7cd7c8ee595fb2cfd899974cb94490257d8d1e8388ddabb905a475a92"
+    "de1c496d4ef2c3599a6bfbcefb9edc3942d738d54b278e80b99dafbabc4d30b9"
 )
 _ENGINE_MACOS_SHA256 = (
-    "5770e479816db8fc70136a8ef0aa53546420f7b0492b7a926e3816bc17e76824"
+    "b8c208ab0e5027aca2c1995c32720c5df17cbb62dac290f1533da9f0f427919b"
 )
 _ENGINE_LINUX_ARCHIVE_SHA256 = (
-    "501a4c209e92e6e2345ef875440944aa046d86b16a8c2f2df8099f234a75a078"
+    "8d3b68e2d43719ea51dad31acf7b87d77b89672c54f6dd85600f20e42306c83c"
 )
 _ENGINE_MACOS_ARCHIVE_SHA256 = (
-    "74fdf707eca87761c818c2caae2805b990c83a5fb459d7e7de541e525b2afadc"
+    "2d02fcde63b2d9810f3836f602afda8ca29d6881d0f7c6a8084c8552f8b42985"
 )
 _ENGINE_CHECKSUMS_SHA256 = (
-    "28df17cced3d34afccc55d73bd9f3eb77646c2a942ee6d7361af1f596a245d0f"
+    "91df1ea7726c5fe9308a2c55faf3789e75d9022b61daa57dc14a13bb18836243"
 )
 
 
 def _validate(values: dict[str, str]) -> None:
     if values.get("publication_authorization") != "APPROVED":
         raise ValueError("final evidence requires explicit publication authorization")
-    if values.get("sdk_version") != "1.3.0":
-        raise ValueError("final evidence requires SDK version 1.3.0")
+    if values.get("sdk_version") != "1.4.0":
+        raise ValueError("final evidence requires SDK version 1.4.0")
     if (
-        values.get("engine_version") != "3.12.2"
-        or values.get("engine_tag") != "v3.12.2"
+        values.get("engine_version") != "3.12.23"
+        or values.get("engine_tag") != "v3.12.23"
     ):
-        raise ValueError("final evidence requires Engine v3.12.2")
+        raise ValueError("final evidence requires Engine v3.12.23")
     if values.get("pypi_project") != "thinkery-leanctx-sdk":
         raise ValueError(
             "final evidence requires the thinkery-leanctx-sdk PyPI project"
         )
     if values.get("engine_release_repository") != "yvgude/lean-ctx":
         raise ValueError("final evidence requires the public Engine repository")
-    expected_release_url = "https://github.com/yvgude/lean-ctx/releases/tag/v3.12.2"
+    expected_release_url = "https://github.com/yvgude/lean-ctx/releases/tag/v3.12.23"
     if values.get("engine_release_url") != expected_release_url:
         raise ValueError("final evidence requires the public Engine release URL")
     if values.get("engine_linux_asset") != "lean-ctx-x86_64-unknown-linux-gnu.tar.gz":
@@ -67,7 +67,7 @@ def _validate(values: dict[str, str]) -> None:
         raise ValueError("final evidence requires the supported macOS Engine asset")
     expected_cosign_identity = (
         "https://github.com/yvgude/lean-ctx/.github/workflows/"
-        "release.yml@refs/tags/v3.12.2"
+        "release.yml@refs/tags/v3.12.23"
     )
     if values.get("engine_cosign_identity") != expected_cosign_identity:
         raise ValueError("final evidence requires the Engine release signer identity")
@@ -230,7 +230,7 @@ rejected. LICENSE SHA-256: `{license_sha256}`.
         "PUBLISH-STATUS.md": """# Publish status
 
 Repository: `{public_repository}`. PyPI project: `{pypi_project}`. Publication
-is available only from the exact `v1.3.0` tag after all technical gates and the
+is available only from the exact `v1.4.0` tag after all technical gates and the
 approved wheel-hash guard pass, using GitHub OIDC Trusted Publishing.
 """,
     }

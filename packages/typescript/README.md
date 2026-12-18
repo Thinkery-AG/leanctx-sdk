@@ -1,7 +1,7 @@
 # @thinkery/leanctx-sdk
 
 **Embed LeanCTX context control into your application.** LeanCTX is the
-**Context Gateway for AI Systems**: **Control what your AI can see.**
+**Context Gateway for AI Systems**: **Less context. More intelligence.**
 
 This Node.js and TypeScript SDK connects your host-owned model and workflow to
 a local LeanCTX instance. Your application keeps its model, agent loop, and UI.
@@ -25,8 +25,8 @@ try {
 }
 ```
 
-The published SDK 1.1.1 release requires LeanCTX 3.10.1; current `main` sources
-target LeanCTX 3.12.2. Check the release-specific compatibility record before
+The published SDK 1.3.0 release requires LeanCTX 3.12.2; current `main` sources
+target LeanCTX 3.12.23. Check the release-specific compatibility record before
 choosing a LeanCTX instance binary. The SDK source license permits non-production use;
 production use, OEM embedding, and commercial redistribution require a separate
 written agreement signed by Thinkery AG.
@@ -229,6 +229,41 @@ starter, and the LeanCTX instance's group is ended right after, which can be a f
 milliseconds after `cancel()`/`close()` resolved. Whether a given instance build
 has the starter is told only by the reported state.
 
+## Storage root and telemetry (SDK 1.4)
+
+The SDK starts the instance with a minimal, fixed environment. Without a
+storage root, the instance resolves its stores from the account's home
+directory, which every tenant and project the host serves shares. Two options
+change that. `SubprocessInstanceClient`, `ContextSession`, `AgentContext` and
+`AsyncAgentContext` accept both:
+
+```ts
+const client = new SubprocessInstanceClient({ storageRoot: "/srv/tenants/acme/leanctx", telemetry: false });
+const session = new ContextSession("Inspect", { projectRoot, storageRoot, telemetry: false });
+const tools = await AgentContext.open(projectRoot, { storageRoot, telemetry: false });
+```
+
+- `storageRoot` (absolute path whose parent exists; a leading `~` expands): the
+  SDK creates `<root>/{config,data,state,cache,home}`, each mode 0700. Each one must
+  be a real directory (not a symlink) owned by the current user, and an existing
+  directory with group or other bits is made private. It then sets exactly
+  `LEAN_CTX_CONFIG_DIR`, `LEAN_CTX_DATA_DIR`, `LEAN_CTX_STATE_DIR`,
+  `LEAN_CTX_CACHE_DIR`, `HOME`, `USERPROFILE` and `XDG_{CONFIG,DATA,STATE,CACHE}_HOME`
+  (plus `APPDATA`/`LOCALAPPDATA` on Windows) to paths inside the root, so the
+  instance has no other place to write. The directories are checked again on
+  every start, and a removed root is recreated. For `AgentContext`, the root
+  replaces any inherited `LEAN_CTX_*_DIR` variables.
+- `telemetry` (boolean, default `true`): `false` sets `DO_NOT_TRACK=1` and
+  `LEAN_CTX_TELEMETRY=0`.
+
+This is an allowlisted mapping, not an environment passthrough: no other
+variable is ever set from these options. With neither option set, the
+environment is byte-identical to SDK 1.3. Invalid values raise
+`ConfigurationError`, and so does a directory that cannot be made private. A
+`ContextSession` given its own `engine` refuses both options. Set them on that
+client instead. The clients expose the validated values as `storageRoot` and
+`telemetry`.
+
 ## Deprecated names (until 2.0)
 
 SDK 1.3.0 renames the public "Engine" names to "Instance". The old names stay
@@ -257,5 +292,5 @@ Context-store constants, enumerations, functions and types are explicitly
 exported from both the root and preview entry points in this source union.
 The preview contract is `leanctx-context-store-preview` 0.1.0.
 
-This source is paired with LeanCTX 3.12.2 (published); the
-compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1.
+This source is paired with LeanCTX 3.12.23; the
+compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7.

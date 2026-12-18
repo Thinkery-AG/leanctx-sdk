@@ -1,18 +1,54 @@
-# Thinkery.LeanCtx 1.3.0
+# Thinkery.LeanCtx 1.4.0
 
 **Embed LeanCTX context control into your application.** LeanCTX is the
-**Context Gateway for AI Systems**: **Control what your AI can see.**
+**Context Gateway for AI Systems**: **Less context. More intelligence.**
 
 Thinkery.LeanCtx is a .NET 8 SDK that connects your host-owned model and
 workflow to a local LeanCTX instance. Your application keeps its model, agent
 loop, and UI. It provides the five Stable lifecycle primitives plus the
 separate Stable Agent Tools API.
 
-SDK 1.3.0 requires LeanCTX | OSS 3.12.2 for Agent Tools. Check the
+SDK 1.4.0 (unreleased candidate) requires LeanCTX | OSS 3.12.23 for Agent Tools. Check the
 release-specific compatibility record before choosing a LeanCTX instance
 binary. The package does not embed a LeanCTX instance and does not grant
 instance rights. Use `LEANCTX_INSTANCE_BIN` or an explicit executable path
 (`instanceBinary`) for a separately installed instance.
+
+## Storage root and telemetry (1.4)
+
+The SDK starts the instance with a minimal, fixed environment. Without
+options the instance resolves its stores from the account's home directory,
+shared by every tenant and project the host serves. Two host options change
+that; with neither set the environment is byte-identical to SDK 1.3:
+
+```csharp
+var client = new SubprocessInstanceClient(binary) { StorageRoot = "/srv/tenants/a/leanctx", Telemetry = false };
+var session = new ContextSession("inspect", projectRoot) { StorageRoot = root, Telemetry = false };
+var agent = AgentContext.Open(projectRoot, null, null, null, binary, 30, null,
+    new InstanceOptions { StorageRoot = root, Telemetry = false });
+var lazy = new AsyncAgentContext(projectRoot) { StorageRoot = root };
+```
+
+- `StorageRoot` (absolute; a leading `~` is expanded; the parent must exist)
+  sets `LEAN_CTX_CONFIG_DIR`, `LEAN_CTX_DATA_DIR`, `LEAN_CTX_STATE_DIR` and
+  `LEAN_CTX_CACHE_DIR` to `config`, `data`, `state` and `cache` inside it, and
+  `HOME`/`USERPROFILE` to its `home` directory with `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` (and, on Windows,
+  `APPDATA`/`LOCALAPPDATA`) below it. For `AgentContext` these replace the
+  inherited `LEAN_CTX_*_DIR` values.
+- `Telemetry = false` sets `DO_NOT_TRACK=1` and `LEAN_CTX_TELEMETRY=0`.
+- An allowlisted mapping, not an environment passthrough: only the names in
+  `InstanceOptions.StorageEnvironmentNames` and
+  `InstanceOptions.TelemetryEnvironment` are ever added.
+- The root and its five subdirectories are created before every instance
+  start (a removed root is recreated, not resolved elsewhere). On Unix each
+  must be a real directory (not a symbolic link) owned by the effective user;
+  group/other permission bits are removed (0700). On Windows each must be a
+  real directory that is not a reparse point (symbolic link or junction);
+  owner and ACLs are neither checked nor changed, the directories inherit the
+  parent's ACL. A refused root raises `ConfigurationError` before the start.
+- `ContextSession` applies the options to the client it creates; with an
+  explicit `engine`, set them on that client (`ConfigurationError` otherwise).
 
 ## Deprecated names (until 2.0)
 

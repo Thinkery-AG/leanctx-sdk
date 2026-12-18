@@ -97,6 +97,28 @@ requires a non-empty executable allowlist. Environment variables are rejected
 unless named in `allowed_env`; the Engine validates argv, executable, env, and
 timeout again before starting the native process.
 
+## Instance storage and telemetry (Python, 1.4.0 candidate)
+
+By default the instance keeps its stores (receipts, view outputs, gateway
+roots, telemetry identity) in the account's home directory, shared by every
+host on the machine. A host that serves several tenants or projects can give
+each its own directory:
+
+```python
+tools = AgentContext(
+    root,
+    storage_root="/srv/agent/tenant-a/leanctx",  # absolute; parent must exist
+    telemetry=False,  # DO_NOT_TRACK=1, LEAN_CTX_TELEMETRY=0
+)
+```
+
+The SDK creates `config/`, `data/`, `state/`, `cache/` and `home/` under it
+(mode 0700, refused if a link or owned by another user) and points the four
+`LEAN_CTX_*_DIR` variables, `HOME` and the XDG base variables there. Only
+those names are set; nothing else from the host environment is passed. The
+same options exist on `SubprocessInstanceClient` and `ContextSession` (for
+its default client). Without them the instance environment is unchanged.
+
 ## Failure behavior
 
 - incompatible handshake or malformed result → `InstanceProtocolError`
@@ -112,13 +134,13 @@ cache. Async task cancellation terminates the process before propagating
 
 ## Reproduce the Agent Tools evidence
 
-For the public SDK 1.1.0 release, use an Engine 3.10.1 binary; current `main`
-sources target Engine 3.12.2. Both commands below are provider-free and make no
+For the public SDK 1.3.0 release, use an Engine 3.12.2 binary; current `main`
+sources target Engine 3.12.23. Both commands below are provider-free and make no
 network calls:
 
 ```bash
 PYTHONPATH=src:. python scripts/verify_agent_context_e2e.py \
-  --engine /path/to/lean-ctx --expected-engine-version 3.12.2
+  --engine /path/to/lean-ctx --expected-engine-version 3.12.23
 PYTHONPATH=src:. python -m benchmarks.agent_tools.retrieval_benchmark \
   --engine /path/to/lean-ctx
 ```

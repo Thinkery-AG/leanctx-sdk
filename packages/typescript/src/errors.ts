@@ -1,4 +1,4 @@
-/** Stable, non-secret error taxonomy for the LeanCTX SDK. */
+/** Stable, non-secret error taxonomy for the LeanCTX | SDK. */
 
 export type ErrorGuidance = Readonly<{
   abort_required: boolean;

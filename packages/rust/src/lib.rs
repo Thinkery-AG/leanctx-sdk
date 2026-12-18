@@ -10,6 +10,7 @@ mod engine;
 mod enterprise;
 mod errors;
 mod gateway_preview;
+mod instance_storage;
 mod planning;
 mod process;
 mod protocol;
@@ -17,7 +18,7 @@ mod receipt;
 mod session;
 
 #[allow(non_upper_case_globals)]
-pub const __version__: &str = "1.3.0";
+pub const __version__: &str = "1.4.0";
 
 pub use agent::{
     AgentContext, AgentContextBuilder, AgentMetrics, AgentPermissions, ExecutionPolicy,

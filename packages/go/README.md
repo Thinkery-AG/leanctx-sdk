@@ -1,7 +1,7 @@
 # LeanCTX Go SDK
 
 **Embed LeanCTX context control into your application.** LeanCTX is the
-**Context Gateway for AI Systems**: **Control what your AI can see.**
+**Context Gateway for AI Systems**: **Less context. More intelligence.**
 
 The Go module `github.com/Thinkery-AG/leanctx-sdk/packages/go` connects your
 host-owned model and workflow to a local LeanCTX instance. Your application keeps
@@ -9,8 +9,8 @@ its model, agent loop, and UI. The module provides the five Stable lifecycle
 primitives plus the separate Stable Agent Tools API.
 
 The module uses the Go-standard `packages/go/vX.Y.Z` tag. The published SDK
-1.1.1 release requires LeanCTX | OSS 3.10.1; current `main` sources target LeanCTX | OSS
-3.12.2. Check the release-specific compatibility record before choosing an
+1.3.0 release requires LeanCTX | OSS 3.12.2; current `main` sources target LeanCTX | OSS
+3.12.23. Check the release-specific compatibility record before choosing an
 instance binary.
 
 ```go
@@ -108,6 +108,42 @@ starter, and the LeanCTX instance's group is ended right after, which can be a f
 milliseconds after `Cancel`/`Close` returned. Whether a given instance build has
 the starter is told only by the reported state.
 
+## Storage root and telemetry (1.4)
+
+The SDK starts the instance with a minimal, fixed environment. Without a
+storage root the instance resolves its stores from the account's home
+directory, shared by every tenant and project the host serves. Two options
+change that; both are on `SubprocessInstanceClientOptions` (and the
+`SubprocessInstanceClient` fields of the same name), `SessionOptions` and
+`AgentContextOptions`:
+
+- `StorageRoot string`: an absolute directory (a leading `~` is expanded)
+  whose parent exists. Before each start the SDK creates `<root>` and
+  `config`, `data`, `state`, `cache` and `home` inside it (mode 0700), refuses
+  an entry that is a symbolic link, not a directory or (POSIX) owned by
+  another user, and makes a too-open one private. It then sets
+  `LEAN_CTX_{CONFIG,DATA,STATE,CACHE}_DIR` to those directories, `HOME` and
+  `USERPROFILE` to `<root>/home`, `XDG_{CONFIG,DATA,STATE,CACHE}_HOME` inside
+  that home, and on Windows `APPDATA` and `LOCALAPPDATA` as well
+  (`StorageEnvNames` lists every name). For `AgentContext` these values
+  replace inherited `LEAN_CTX_*_DIR` variables.
+- `DisableTelemetry bool`: sets `DO_NOT_TRACK=1` and `LEAN_CTX_TELEMETRY=0`.
+
+This is an allowlisted mapping, not an environment passthrough: nothing else
+is added, and with both options at their zero values the environment is
+byte-identical to earlier releases. Invalid values return a
+`ConfigurationError`. On `SessionOptions` they configure the default client
+only; together with `Instance` (or `Engine`) they are refused — set them on
+that client instead.
+
+```go
+session, err := leanctx.NewContextSession("inspect", leanctx.SessionOptions{
+	ProjectRoot:      projectRoot,
+	StorageRoot:      filepath.Join(tenantDir, "leanctx"),
+	DisableTelemetry: true,
+})
+```
+
 ## Context Store preview (source proposal)
 
 `ReadPolicyEvidence` and `ReadTaskLineage` provide read-only tenant/project-scoped
@@ -116,5 +152,5 @@ instance access through `ContextStoreScope`. `ParsePolicyEvidence` and
 evidence remains unmeasured and incomplete lineage carries explicit gaps.
 The preview contract is `leanctx-context-store-preview` 0.1.0.
 
-This source is paired with LeanCTX | OSS 3.12.2 (published); the
-compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1.
+This source is paired with LeanCTX | OSS 3.12.23; the
+compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7.

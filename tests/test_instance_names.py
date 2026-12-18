@@ -71,7 +71,7 @@ class InstanceNamesTests(unittest.TestCase):
         for old, new in ROOT_ALIASES.items():
             self.assertIn(new, leanctx_sdk.__all__)
             self.assertNotIn(old, leanctx_sdk.__all__)
-        self.assertEqual(leanctx_sdk.__version__, "1.3.0")
+        self.assertEqual(leanctx_sdk.__version__, "1.4.0")
 
     def test_every_root_engine_name_is_the_same_object_and_warns(self):
         for old, new in ROOT_ALIASES.items():

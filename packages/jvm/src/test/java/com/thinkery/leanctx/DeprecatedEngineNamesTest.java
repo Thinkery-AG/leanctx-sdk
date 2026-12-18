@@ -105,7 +105,7 @@ class DeprecatedEngineNamesTest {
     }
 
     @Test
-    void versionIs130() {
-        assertEquals("1.3.0", LeanCtx.VERSION);
+    void versionIs140() {
+        assertEquals("1.4.0", LeanCtx.VERSION);
     }
 }

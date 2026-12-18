@@ -1,4 +1,4 @@
-# Migration to LeanCTX SDK 1.0
+# Migration to LeanCTX | SDK 1.0
 
 ## Add Agent Tools with SDK 1.1
 

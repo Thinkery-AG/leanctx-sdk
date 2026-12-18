@@ -83,6 +83,15 @@ from ..gateway import (
     report_egress,
 )
 
+from ..partner import (
+    PartnerContract,
+    PartnerKey,
+    PartnerReportResult,
+    PartnerUsageMeter,
+    parse_partner_contract,
+    usage_report_body,
+)
+
 # Material change: explicit union of public context-store preview exports; private behavior retained.
 from ..context_store import (
     ContextPolicyEvidence,
@@ -106,6 +115,12 @@ ContextDelta = ContextDeltaV1
 ContextHandoff = ContextHandoffV1
 
 __all__ = [
+    "PartnerContract",
+    "PartnerKey",
+    "PartnerReportResult",
+    "PartnerUsageMeter",
+    "parse_partner_contract",
+    "usage_report_body",
     "ContextPolicyEvidence",
     "DeliverySummary",
     "LineageDelivery",

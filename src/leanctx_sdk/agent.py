@@ -21,6 +21,11 @@ from types import MappingProxyType
 from typing import Callable, Mapping, Optional, Sequence, Tuple, Union, cast
 
 from . import _deprecation
+from ._instance_storage import (
+    instance_environment,
+    validate_storage_root,
+    validate_telemetry,
+)
 from .errors import (
     AgentPermissionError,
     ConfigurationError,
@@ -38,7 +43,7 @@ from .protocol import strict_json_loads
 AGENT_TOOLS_INTERFACE_VERSION = "1.0.0"
 AGENT_TOOLS_SCHEMA_VERSION = 1
 AGENT_TOOLS_TRANSPORT_VERSION = 1
-SUPPORTED_AGENT_TOOLS_ENGINE_VERSION = "3.12.2"
+SUPPORTED_AGENT_TOOLS_ENGINE_VERSION = "3.12.23"
 # The (interface, schema, transport, engine) pairs a hello is accepted for: the
 # rows of contracts/agent-tools-compatibility-v1.json, mirrored here and held
 # equal to it by scripts/check_language_versions.py. A pair that is not a row
@@ -52,6 +57,10 @@ _ADMITTED_ENGINE_PAIRS = (
     ("1.0.0", 1, 1, "3.12.0"),
     ("1.0.0", 1, 1, "3.12.1"),
     ("1.0.0", 1, 1, "3.12.2"),
+    ("1.0.0", 1, 1, "3.12.3"),
+    ("1.0.0", 1, 1, "3.12.6"),
+    ("1.0.0", 1, 1, "3.12.7"),
+    ("1.0.0", 1, 1, "3.12.23"),
 )
 # agent-tools-compatibility: end
 _CLEANUP_WAIT_SECONDS = 10.0
@@ -273,6 +282,8 @@ class AgentContext:
         timeout: float = 30.0,
         gitlab_source: Optional[Union[GitLabSource, Mapping[str, object]]] = None,
         engine_binary: Optional[Union[os.PathLike[str], str]] = None,
+        storage_root: Optional[Union[os.PathLike[str], str]] = None,
+        telemetry: bool = True,
     ) -> None:
         selected_binary = _deprecation.renamed_kwarg(
             "engine_binary", engine_binary, "instance_binary", instance_binary, "lean-ctx"
@@ -297,6 +308,8 @@ class AgentContext:
         ):
             raise ConfigurationError("timeout must be between 0.1 and 120 seconds")
         selected_gitlab = _copy_gitlab_source(gitlab_source)
+        selected_storage = validate_storage_root(storage_root)
+        selected_telemetry = validate_telemetry(telemetry)
 
         binary = os.fspath(selected_binary)
         resolved_binary = (
@@ -313,6 +326,8 @@ class AgentContext:
         self.execution_policy = execution_policy
         self._gitlab_source = selected_gitlab
         self.timeout = float(timeout)
+        self.storage_root = selected_storage
+        self.telemetry = selected_telemetry
         self._instance_binary = resolved_binary
         self._lock = threading.RLock()
         self._terminate_lock = threading.Lock()
@@ -344,6 +359,9 @@ class AgentContext:
             for name in ("PATH", "TMPDIR", "TEMP", "TMP"):
                 if name in os.environ:
                     env[name] = os.environ[name]
+        # An explicit storage root or telemetry opt-out replaces the inherited
+        # store variables above: a fixed allowlist, empty for the defaults.
+        env.update(instance_environment(selected_storage, selected_telemetry))
         # Ask the instance to contain its session: on POSIX it runs as its own
         # session starter, on Windows it joins a kill-on-close job. An instance
         # that has the mode acknowledges on its first output line; one that
@@ -1248,6 +1266,8 @@ class AsyncAgentContext:
         timeout: float = 30.0,
         gitlab_source: Optional[Union[GitLabSource, Mapping[str, object]]] = None,
         engine_binary: Optional[Union[os.PathLike[str], str]] = None,
+        storage_root: Optional[Union[os.PathLike[str], str]] = None,
+        telemetry: bool = True,
     ) -> None:
         selected_binary = _deprecation.renamed_kwarg(
             "engine_binary", engine_binary, "instance_binary", instance_binary, "lean-ctx"
@@ -1261,6 +1281,8 @@ class AsyncAgentContext:
             instance_binary=selected_binary,
             timeout=timeout,
             gitlab_source=_copy_gitlab_source(gitlab_source),
+            storage_root=validate_storage_root(storage_root),
+            telemetry=validate_telemetry(telemetry),
         )
         self._context: Optional[AgentContext] = None
 

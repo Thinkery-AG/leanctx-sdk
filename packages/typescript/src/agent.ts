@@ -17,12 +17,13 @@ import {
 } from "./errors.js";
 import { canonicalBytes, strictJsonLoads } from "./protocol.js";
 import { resolveInstanceBinary } from "./engine.js";
+import { instanceEnvironment, validateStorageRoot, validateTelemetry } from "./instance_storage.js";
 
 export const AGENT_TOOLS_INTERFACE_VERSION = "1.0.0" as const;
 export const AGENT_TOOLS_SCHEMA_VERSION = 1 as const;
 export const AGENT_TOOLS_TRANSPORT_VERSION = 1 as const;
-// Paired with LeanCTX 3.12.2 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1).
-export const SUPPORTED_AGENT_TOOLS_ENGINE_VERSION = "3.12.2" as const;
+// Paired with LeanCTX 3.12.23 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7).
+export const SUPPORTED_AGENT_TOOLS_ENGINE_VERSION = "3.12.23" as const;
 // The (interface, schema, transport, engine) pairs a hello is accepted for: the
 // rows of contracts/agent-tools-compatibility-v1.json, mirrored here and held
 // equal to it by scripts/check_language_versions.py. A pair that is not a row
@@ -36,6 +37,10 @@ const ADMITTED_ENGINE_PAIRS: ReadonlyArray<readonly [string, number, number, str
   ["1.0.0", 1, 1, "3.12.0"],
   ["1.0.0", 1, 1, "3.12.1"],
   ["1.0.0", 1, 1, "3.12.2"],
+  ["1.0.0", 1, 1, "3.12.3"],
+  ["1.0.0", 1, 1, "3.12.6"],
+  ["1.0.0", 1, 1, "3.12.7"],
+  ["1.0.0", 1, 1, "3.12.23"],
 ];
 // agent-tools-compatibility: end
 const HELLO_INTEGER_PATHS: readonly (readonly string[])[] = [["result", "schema_version"], ["result", "transport_version"]];
@@ -171,6 +176,14 @@ export type AgentContextOptions = Readonly<{
    */
   handshakeTimeout?: number;
   gitlabSource?: GitLabSource;
+  /**
+   * Absolute directory the instance keeps every store in (config, data, state,
+   * cache, and a private home); its parent must exist. Replaces inherited
+   * LEAN_CTX_*_DIR variables. See `SubprocessInstanceClientOptions.storageRoot`.
+   */
+  storageRoot?: string;
+  /** `false` sets DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0 for the instance. Default `true`. */
+  telemetry?: boolean;
 }>;
 
 export type GitLabSource = Readonly<{
@@ -247,6 +260,10 @@ export class AgentContext {
   get engineBinary(): string { return this.instanceBinary; }
   readonly timeout: number;
   readonly handshakeTimeout: number;
+  /** Host-selected storage root, or undefined for the account's default locations. */
+  readonly storageRoot: string | undefined;
+  /** `false`: the instance runs with DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0. */
+  readonly telemetry: boolean;
   private readonly gitlabSource: GitLabSource | undefined;
   private process: ChildProcessWithoutNullStreams | null = null;
   private readonly pending = new Map<string, Pending>();
@@ -282,6 +299,10 @@ export class AgentContext {
     const handshakeTimeout = options.handshakeTimeout ?? timeout;
     if (typeof handshakeTimeout !== "number" || !Number.isFinite(handshakeTimeout) || handshakeTimeout < 0.1 || handshakeTimeout > 120) throw new ConfigurationError("handshakeTimeout must be between 0.1 and 120 seconds");
     this.gitlabSource = normalizeGitLabSource(options.gitlabSource);
+    const storageRoot = validateStorageRoot(options.storageRoot);
+    const telemetry = validateTelemetry(options.telemetry);
+    this.storageRoot = storageRoot;
+    this.telemetry = telemetry;
     this.projectRoot = root;
     this.task = task;
     this.permissions = permissions;
@@ -303,6 +324,9 @@ export class AgentContext {
       for (const name of ["LEAN_CTX_CONFIG_DIR", "LEAN_CTX_DATA_DIR", "LEAN_CTX_STATE_DIR", "LEAN_CTX_CACHE_DIR", "DO_NOT_TRACK"]) { const value = process.env[name]; if (typeof value === "string") env[name] = value; }
       // Executable resolution needs a search path; forward it only under the execute permission.
       if (permissions.execute) for (const name of ["PATH", "TMPDIR", "TEMP", "TMP"]) { const value = process.env[name]; if (typeof value === "string") env[name] = value; }
+      // An explicit storage root or telemetry opt-out replaces the inherited store
+      // variables above: a fixed allowlist, empty for the defaults.
+      Object.assign(env, instanceEnvironment(storageRoot, telemetry));
       // Ask the Engine to contain its session: on POSIX it runs as its own session starter,
       // on Windows it joins a kill-on-close job. An Engine that has the mode acknowledges on
       // its first output line; one that has not ignores the variable.
@@ -383,7 +407,7 @@ export class AgentContext {
   }
 
   private async start(): Promise<this> {
-    const result = await this.exchangeRaw({ op: "hello", schema_version: AGENT_TOOLS_SCHEMA_VERSION, transport_version: AGENT_TOOLS_TRANSPORT_VERSION, agent_tools_interface_version: AGENT_TOOLS_INTERFACE_VERSION, sdk_version: "1.3.0" }, true, this.handshakeTimeout);
+    const result = await this.exchangeRaw({ op: "hello", schema_version: AGENT_TOOLS_SCHEMA_VERSION, transport_version: AGENT_TOOLS_TRANSPORT_VERSION, agent_tools_interface_version: AGENT_TOOLS_INTERFACE_VERSION, sdk_version: "1.4.0" }, true, this.handshakeTimeout);
     this.acceptHello(result);
     this.helloAccepted = true;
     this.removePolicy();
@@ -670,7 +694,9 @@ export class AsyncAgentContext {
   constructor(projectRoot: string, options: AgentContextOptions = {}) {
     this.projectRoot = projectRoot;
     const gitlabSource = normalizeGitLabSource(options.gitlabSource);
-    this.options = Object.freeze({ ...options, ...(gitlabSource === undefined ? {} : { gitlabSource }) });
+    const storageRoot = validateStorageRoot(options.storageRoot);
+    const telemetry = validateTelemetry(options.telemetry);
+    this.options = Object.freeze({ ...options, ...(gitlabSource === undefined ? {} : { gitlabSource }), storageRoot, telemetry });
   }
   async open(): Promise<this> { if (!this.context) this.context = await AgentContext.open(this.projectRoot, this.options); return this; }
   private get current(): AgentContext { if (!this.context) throw new InstanceUnavailable("AsyncAgentContext is not open"); return this.context; }

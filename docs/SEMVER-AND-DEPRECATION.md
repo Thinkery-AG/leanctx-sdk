@@ -2,7 +2,7 @@
 
 The normative versioning policy is [`SEMVER.md`](../SEMVER.md).
 
-LeanCTX SDK applies SemVer to Stable public APIs:
+LeanCTX | SDK applies SemVer to Stable public APIs:
 
 - patch: backward-compatible bug and security fixes;
 - minor: backward-compatible Stable additions;

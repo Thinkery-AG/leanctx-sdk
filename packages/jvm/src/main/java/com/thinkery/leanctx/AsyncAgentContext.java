@@ -17,6 +17,8 @@ public final class AsyncAgentContext implements AutoCloseable {
     private final String instanceBinary;
     private final double timeout;
     private final GitLabSource gitlabSource;
+    private final Path storageRoot;
+    private final boolean telemetry;
     private volatile AgentContext context;
 
     public AsyncAgentContext(String projectRoot) {
@@ -32,6 +34,17 @@ public final class AsyncAgentContext implements AutoCloseable {
     public AsyncAgentContext(String projectRoot, String task, AgentPermissions permissions,
                              ExecutionPolicy executionPolicy, String instanceBinary,
                              double timeout, GitLabSource gitlabSource) {
+        this(projectRoot, task, permissions, executionPolicy, instanceBinary, timeout, gitlabSource,
+                null, true);
+    }
+
+    /** See {@link AgentContext#AgentContext(String, String, AgentPermissions, ExecutionPolicy, String, double, GitLabSource, Path, boolean)}. */
+    public AsyncAgentContext(String projectRoot, String task, AgentPermissions permissions,
+                             ExecutionPolicy executionPolicy, String instanceBinary,
+                             double timeout, GitLabSource gitlabSource, Path storageRoot,
+                             boolean telemetry) {
+        this.storageRoot = InstanceStorage.validateStorageRoot(storageRoot);
+        this.telemetry = telemetry;
         this.projectRoot = projectRoot;
         this.task = task;
         this.permissions = permissions;
@@ -83,7 +96,7 @@ public final class AsyncAgentContext implements AutoCloseable {
             synchronized (this) {
                 if (context == null) {
                     context = new AgentContext(projectRoot, task, permissions,
-                            executionPolicy, instanceBinary, timeout, gitlabSource);
+                            executionPolicy, instanceBinary, timeout, gitlabSource, storageRoot, telemetry);
                 }
             }
             return this;
@@ -155,7 +168,7 @@ public final class AsyncAgentContext implements AutoCloseable {
             old.close();
             synchronized (this) {
                 context = new AgentContext(projectRoot, task, permissions,
-                        executionPolicy, instanceBinary, timeout, gitlabSource);
+                        executionPolicy, instanceBinary, timeout, gitlabSource, storageRoot, telemetry);
             }
             return this;
         });

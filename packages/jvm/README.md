@@ -1,7 +1,7 @@
 # LeanCTX JVM SDK
 
 **Embed LeanCTX context control into your application.** LeanCTX is the
-**Context Gateway for AI Systems**: **Control what your AI can see.**
+**Context Gateway for AI Systems**: **Less context. More intelligence.**
 
 This Java 21 and Kotlin SDK connects your host-owned model and workflow to a
 local LeanCTX instance. Your application keeps its model, agent loop, and UI. It
@@ -75,8 +75,8 @@ inheritance are disabled; response bytes and the full response duration are
 bounded. Explicit `allowLoopbackHttp` is reserved for literal loopback addresses
 in local tests. SDK and LeanCTX instance licensing remain separate.
 
-The published SDK 1.1.1 release requires LeanCTX 3.10.1; current `main` sources
-target LeanCTX 3.12.2. Check the release-specific compatibility record before
+The published SDK 1.3.0 release requires LeanCTX 3.12.2; current `main` sources
+target LeanCTX 3.12.23. Check the release-specific compatibility record before
 choosing a LeanCTX instance binary. The SDK source license permits non-production use;
 production use, OEM embedding, and commercial redistribution require a separate
 written agreement signed by Thinkery AG.
@@ -114,6 +114,54 @@ starter, and the LeanCTX instance's group is ended right after, which can be a f
 milliseconds after `cancel()`/`close()` returned. Whether a given LeanCTX instance build
 has the starter is told only by the reported state.
 
+## Storage root and telemetry
+
+The SDK starts the instance with a minimal, fixed environment. Without a
+storage root the instance resolves its stores from the account's home
+directory, shared by every tenant and project the host serves. A host that
+needs per-tenant or per-project isolation names one directory:
+
+```java
+Path store = Path.of("/srv/tenants/acme/leanctx");          // parent must exist
+SubprocessInstanceClient client = SubprocessInstanceClient.builder()
+        .storageRoot(store).telemetry(false).build();
+ContextSession session = ContextSession.builder("inspect")
+        .projectRoot(project).storageRoot(store).telemetry(false).build();
+AgentContext agent = AgentContext.builder(project)
+        .storageRoot(store).telemetry(false).open();
+```
+
+The same options exist as trailing constructor parameters
+(`SubprocessInstanceClient(binary, timeout, storageRoot, telemetry)`,
+`ContextSession(…, engine, storageRoot, telemetry)`,
+`AgentContext(…, gitlabSource, storageRoot, telemetry)` and the matching
+`AsyncAgentContext` constructor). Defaults: no storage root, telemetry on; with
+the defaults the instance environment is byte-for-byte what it was before.
+
+`storageRoot` sets exactly these variables, nothing else (an allowlist, not an
+environment passthrough):
+
+| Variable | Value |
+| --- | --- |
+| `LEAN_CTX_CONFIG_DIR`, `LEAN_CTX_DATA_DIR`, `LEAN_CTX_STATE_DIR`, `LEAN_CTX_CACHE_DIR` | `<root>/config`, `<root>/data`, `<root>/state`, `<root>/cache` |
+| `HOME`, `USERPROFILE` | `<root>/home` |
+| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | `<root>/home/.config`, `/.local/share`, `/.local/state`, `/.cache` |
+| `APPDATA`, `LOCALAPPDATA` (Windows only) | `<root>/home/AppData/Roaming`, `/AppData/Local` |
+
+`telemetry(false)` sets `DO_NOT_TRACK=1` and `LEAN_CTX_TELEMETRY=0`.
+
+- The root must be absolute (a leading `~` is expanded) and its parent must
+  exist; otherwise `ConfigurationError`.
+- Every run creates the root and `config`, `data`, `state`, `cache`, `home`
+  with owner-only permissions (0700) where POSIX permissions exist, tightens a
+  looser existing mode, and refuses (`ConfigurationError`) an entry that is a
+  symbolic link, not a directory, or owned by another user. A root removed
+  between runs is recreated, not resolved elsewhere.
+- `AgentContext`: a storage root replaces the inherited `LEAN_CTX_*_DIR`
+  variables; `DO_NOT_TRACK` set by `telemetry(false)` overrides an inherited one.
+- `ContextSession`: the options configure its default client. Together with an
+  explicit `instance(...)` they are refused; set them on that client instead.
+
 ## Context Store preview (local source proposal)
 
 `ContextStorePreview.parsePolicyEvidence` and `parseTaskLineage` validate
@@ -125,5 +173,5 @@ choice, not an existing public `e142dc45` entry surface.
 Unmeasured evidence stays unmeasured; incomplete lineage names its gaps.
 The preview contract is `leanctx-context-store-preview` 0.1.0.
 
-This source is paired with LeanCTX 3.12.2 (published); the
-compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1.
+This source is paired with LeanCTX 3.12.23; the
+compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7.

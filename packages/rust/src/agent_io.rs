@@ -74,7 +74,10 @@ pub(crate) fn hello_request(
         "agent_tools_interface_version".to_owned(),
         Value::String(interface_version.to_owned()),
     );
-    request.insert("sdk_version".to_owned(), Value::String("1.3.0".to_owned()));
+    request.insert(
+        "sdk_version".to_owned(),
+        Value::String(crate::__version__.to_owned()),
+    );
     Value::Object(request)
 }
 

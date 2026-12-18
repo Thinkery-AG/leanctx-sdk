@@ -1,4 +1,4 @@
-# LeanCTX SDK v1 Public Surface Manifest
+# LeanCTX | SDK v1 Public Surface Manifest
 
 This manifest is the allowlist for `thinkery-leanctx-sdk` 1.2.0. Public import tests and
 wheel inspection must agree with it before release. Anything not listed is
@@ -265,6 +265,12 @@ compatibility guarantee.
   `read_policy_evidence`, `read_task_lineage`. These are additive Python
   Preview exports only; the Stable/root surface and presenter invariant remain
   unchanged. Contract: `contracts/context-store-preview-v1.json`.
+
+- Partner preview (contract §42, Python reference): `PartnerKey`,
+  `PartnerContract`, `PartnerUsageMeter`, `PartnerReportResult`,
+  `parse_partner_contract`, `usage_report_body`. A cloud-issued partner key and
+  content-free, deterministic usage reports, sent only when the partner's
+  agreement opts in. See `docs/partner-preview.md`.
 
 Status: Preview. Preview symbols are tested but may change before GA. The
 package must expose no `research` alias in the release artifact.
