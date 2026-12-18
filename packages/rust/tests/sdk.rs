@@ -1,5 +1,5 @@
 // Source resolution: private refusal and containment cases retained.
-// Paired with LeanCTX 3.12.2 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1).
+// Paired with LeanCTX 3.12.23 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7).
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
@@ -446,7 +446,7 @@ fn agent_script(
             "allow_exec": false,
             "allow_write": false,
             "capabilities": capabilities,
-            "engine_version": "3.12.2",
+            "engine_version": "3.12.23",
             "schema_version": 1,
             "transport_version": 1
         }
@@ -553,14 +553,14 @@ fn execution_policy_is_canonical_and_loader_variables_are_forbidden() {
 
 #[test]
 fn public_constants_are_frozen() {
-    assert_eq!(leanctx_sdk::__version__, "1.3.0");
+    assert_eq!(leanctx_sdk::__version__, "1.4.0");
     assert_eq!(leanctx_sdk::SCHEMA_VERSION, 1);
     assert_eq!(leanctx_sdk::TRANSPORT_VERSION, 1);
     assert_eq!(leanctx_sdk::ENGINE_INTERFACE_VERSION, "1.0.0");
     assert_eq!(leanctx_sdk::AGENT_TOOLS_INTERFACE_VERSION, "1.0.0");
     assert_eq!(
         leanctx_sdk::SUPPORTED_AGENT_TOOLS_INSTANCE_VERSION,
-        "3.12.2"
+        "3.12.23"
     );
 }
 
@@ -791,4 +791,262 @@ fn optional_real_engine_session_starter_acknowledges() -> Result<(), Box<dyn Err
     );
     context.close()?;
     Ok(())
+}
+
+// --- Storage root and telemetry opt-out -------------------------------------
+// The exact one-shot environment is checked in `instance_storage` (lib); these
+// cover the persistent Agent Tools instance, the session constructor and a
+// real instance.
+
+/// The stand-in Agent Tools instance, recording its environment on start.
+#[cfg(unix)]
+fn recording_agent_script(
+    root: &TempRoot,
+    record: &Path,
+) -> Result<PathBuf, Box<dyn Error + Send + Sync>> {
+    let script = agent_script(root, false)?;
+    let body = fs::read_to_string(&script)?;
+    let body = body.replacen(
+        "set -eu\n",
+        &format!("set -eu\n/usr/bin/env > '{}'\n", record.display()),
+        1,
+    );
+    fs::write(&script, body)?;
+    Ok(script)
+}
+
+#[cfg(unix)]
+fn recorded(path: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error + Send + Sync>> {
+    Ok(fs::read_to_string(path)?
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect())
+}
+
+#[cfg(unix)]
+#[test]
+fn agent_storage_root_replaces_inherited_stores_and_is_kept_on_reconnect(
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = TempRoot::new()?;
+    let base = fs::canonicalize(root.path())?;
+    let record = base.join("instance.env");
+    let script = recording_agent_script(&root, &record)?;
+    let store = base.join("store");
+    // Inherited store variables reach the instance unless a root replaces them.
+    std::env::set_var("LEAN_CTX_DATA_DIR", base.join("inherited"));
+    let opened = AgentContext::builder(&base)
+        .instance_binary(&script)
+        .timeout(Duration::from_secs(5))
+        .storage_root(&store)
+        .telemetry(false)
+        .open();
+    std::env::remove_var("LEAN_CTX_DATA_DIR");
+    let context = opened?;
+    assert_eq!(context.storage_root(), Some(store.as_path()));
+    assert!(!context.telemetry());
+    let env = recorded(&record)?;
+    for (name, sub) in [
+        ("LEAN_CTX_CONFIG_DIR", "config"),
+        ("LEAN_CTX_DATA_DIR", "data"),
+        ("LEAN_CTX_STATE_DIR", "state"),
+        ("LEAN_CTX_CACHE_DIR", "cache"),
+        ("HOME", "home"),
+        ("USERPROFILE", "home"),
+    ] {
+        assert_eq!(env[name], store.join(sub).to_string_lossy(), "{name}");
+        let mode = fs::symlink_metadata(store.join(sub))?.permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{name}");
+    }
+    let home = store.join("home");
+    assert_eq!(
+        env["XDG_CONFIG_HOME"],
+        home.join(".config").to_string_lossy()
+    );
+    assert_eq!(
+        env["XDG_DATA_HOME"],
+        home.join(".local/share").to_string_lossy()
+    );
+    assert_eq!(
+        env["XDG_STATE_HOME"],
+        home.join(".local/state").to_string_lossy()
+    );
+    assert_eq!(env["XDG_CACHE_HOME"], home.join(".cache").to_string_lossy());
+    assert_eq!(
+        (
+            env["DO_NOT_TRACK"].as_str(),
+            env["LEAN_CTX_TELEMETRY"].as_str()
+        ),
+        ("1", "0")
+    );
+
+    fs::remove_file(&record)?;
+    let reconnected = context.reconnect()?;
+    assert_eq!(
+        recorded(&record)?["LEAN_CTX_DATA_DIR"],
+        store.join("data").to_string_lossy()
+    );
+    reconnected.close()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn storage_options_are_validated_before_an_instance_starts(
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let root = TempRoot::new()?;
+    let base = fs::canonicalize(root.path())?;
+    let record = base.join("instance.env");
+    let script = recording_agent_script(&root, &record)?;
+    let is_configuration = |error: Box<dyn Error + Send + Sync>| {
+        error
+            .downcast_ref::<leanctx_sdk::ConfigurationError>()
+            .is_some()
+    };
+    for invalid in [
+        PathBuf::from("relative/store"),
+        PathBuf::new(),
+        base.join("missing").join("store"),
+    ] {
+        assert!(is_configuration(
+            SubprocessInstanceClient::default_client()?
+                .with_storage_root(&invalid)
+                .unwrap_err()
+        ));
+        assert!(is_configuration(
+            ContextSession::new_with_storage("inspect", None, Some(&invalid), true).unwrap_err()
+        ));
+        assert!(is_configuration(
+            AgentContext::builder(&base)
+                .instance_binary(&script)
+                .storage_root(&invalid)
+                .open()
+                .unwrap_err()
+        ));
+    }
+    // A store directory that is a link elsewhere is refused before the start.
+    let store = base.join("store");
+    fs::create_dir(&store)?;
+    std::os::unix::fs::symlink(&base, store.join("data"))?;
+    assert!(is_configuration(
+        AgentContext::builder(&base)
+            .instance_binary(&script)
+            .storage_root(&store)
+            .open()
+            .unwrap_err()
+    ));
+    assert!(!record.exists(), "no instance was started");
+    let session = ContextSession::new_with_storage("inspect", None, None, false)?;
+    assert_eq!(session.state(), SessionState::Created);
+    Ok(())
+}
+
+/// Real instance, this file's convention: passes without LEANCTX_INSTANCE_BIN
+/// unless LEANCTX_REQUIRE_INSTANCE is set. Run it with a temporary HOME and
+/// LEANCTX_TEST_TEMP_HOME=1 to show nothing is written there either.
+#[cfg(unix)]
+#[test]
+fn optional_real_engine_keeps_every_store_inside_the_storage_root(
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let binary = match instance_env("LEANCTX_INSTANCE_BIN", "LEANCTX_ENGINE_BIN") {
+        Some(binary) => PathBuf::from(binary),
+        None if instance_env("LEANCTX_REQUIRE_INSTANCE", "LEANCTX_REQUIRE_ENGINE").is_some() => {
+            return Err("LEANCTX_INSTANCE_BIN is required for this instance proof".into());
+        }
+        None => return Ok(()),
+    };
+    let root = TempRoot::new()?;
+    let base = fs::canonicalize(root.path())?;
+    let project = base.join("project");
+    fs::create_dir(&project)?;
+    let marker = format!("storage-root {}-{}", std::process::id(), digest("marker"));
+    fs::write(project.join("README.md"), format!("{marker}\n"))?;
+    let store = base.join("store");
+    // LEANCTX_TEST_TEMP_HOME=1 says HOME is a throwaway directory worth a
+    // full before/after comparison (the account home is too busy for one).
+    let host_home = std::env::var_os("LEANCTX_TEST_TEMP_HOME")
+        .and_then(|_| std::env::var_os("HOME"))
+        .map(PathBuf::from);
+    let host_home_before = host_home.as_deref().map(snapshot).transpose()?;
+
+    let client = SubprocessInstanceClient::with_binary(&binary)?
+        .with_storage_root(&store)?
+        .with_telemetry(false);
+    let mut session = ContextSession::new_with_instance("inspect", Some(project.clone()), client)?;
+    let source = ContextSource::new("README.md", &project)?;
+    let view = session.prepare(&source)?.ok_or("no view")?;
+    assert!(view.require_text()?.contains(&marker));
+    assert!(session
+        .complete(HostOutcome::Completed, Some(json!({"ok": true})), None)?
+        .verify());
+
+    let written = snapshot(&store)?;
+    let holding: Vec<&PathBuf> = written
+        .iter()
+        .filter(|path| fs::read(path).is_ok_and(|bytes| contains(&bytes, marker.as_bytes())))
+        .collect();
+    assert!(
+        !holding.is_empty(),
+        "the view text was not kept under the storage root"
+    );
+    assert_eq!(
+        fs::read_dir(store.join("home"))?.count(),
+        0,
+        "nothing in the private home"
+    );
+    // The process HOME (temporary when the proof runs) is untouched.
+    if let (Some(home), Some(before)) = (host_home.as_deref(), host_home_before) {
+        assert_eq!(snapshot(home)?, before, "the host HOME changed");
+    }
+    // The same content-addressed view is absent from the account's default stores.
+    let account_home = nix::unistd::User::from_uid(nix::unistd::getuid())?
+        .ok_or("no account entry")?
+        .dir;
+    for default in [
+        account_home.join(".lean-ctx"),
+        account_home.join(".local/share/lean-ctx"),
+        account_home.join("Library/Application Support/lean-ctx"),
+    ] {
+        for path in &holding {
+            let name = path.file_name().ok_or("unnamed")?;
+            assert!(
+                !default
+                    .join("engine-interface/v1/outputs")
+                    .join(name)
+                    .exists(),
+                "{}",
+                default.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+/// Every regular file below `root` (symbolic links are not followed).
+#[cfg(unix)]
+fn snapshot(root: &Path) -> Result<Vec<PathBuf>, Box<dyn Error + Send + Sync>> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
 }

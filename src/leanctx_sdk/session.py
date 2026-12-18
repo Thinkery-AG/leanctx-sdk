@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import uuid
-from typing import Mapping, Optional
+from typing import Mapping, Optional, Union
 
 from . import _deprecation
 from .instance import InstanceClient, SubprocessInstanceClient
 from .errors import (
     ArtifactIntegrityError,
+    ConfigurationError,
     InstanceExecutionError,
     InstanceProtocolError,
     InstanceRejected,
@@ -73,8 +75,15 @@ class ContextSession:
         fail_open: bool = False,
         instance: Optional[InstanceClient] = None,
         engine: Optional[InstanceClient] = None,
+        storage_root: Optional[Union[str, os.PathLike]] = None,
+        telemetry: bool = True,
     ):
         client = _deprecation.renamed_kwarg("engine", engine, "instance", instance, None)
+        if client is not None and (storage_root is not None or telemetry is not True):
+            raise ConfigurationError(
+                "storage_root and telemetry configure the default instance client; "
+                "set them on the instance client passed as instance="
+            )
         _text(task, "task", 16 * 1024, controls=False)
         if not isinstance(fail_open, bool):
             raise ValidationError("fail_open must be boolean")
@@ -84,7 +93,12 @@ class ContextSession:
         self._session_id = session_id or _runtime_id("session")
         self._task_id = task_id or _runtime_id("task")
         self._fail_open = fail_open
-        self._engine = client if client is not None else SubprocessInstanceClient()
+        if client is None:
+            storage = {}
+            if storage_root is not None or telemetry is not True:
+                storage = {"storage_root": storage_root, "telemetry": telemetry}
+            client = SubprocessInstanceClient(**storage)
+        self._engine = client
         self._state = SessionState.CREATED.value
         self._plan: Optional[ContextPlan] = None
         self._plan_accessor = _PlanAccessor(self)

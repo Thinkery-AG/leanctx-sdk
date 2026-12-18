@@ -23,15 +23,58 @@ public sealed class ContextSession : IDisposable
         SessionId = sessionId ?? RuntimeId("session");
         TaskId = taskId ?? RuntimeId("task");
         FailOpen = failOpen;
+        explicitInstance = engine is not null;
         Instance = engine ?? new SubprocessInstanceClient();
     }
+
+    private readonly bool explicitInstance;
+    private InstanceOptions instanceOptions = new();
 
     public string Task { get; }
     public string? ProjectRoot { get; }
     public string SessionId { get; }
     public string TaskId { get; }
     public bool FailOpen { get; }
-    public InstanceClient Instance { get; }
+    public InstanceClient Instance { get; private set; }
+
+    /// <summary>
+    /// Storage root of the default instance client; see
+    /// <see cref="InstanceOptions.StorageRoot"/>. Only for the client the
+    /// session creates: with an explicit <c>engine</c>, set it on that client.
+    /// </summary>
+    public string? StorageRoot
+    {
+        get => instanceOptions.StorageRoot;
+        init => InstanceOptions = instanceOptions with { StorageRoot = value };
+    }
+
+    /// <summary>
+    /// Telemetry of the default instance client; false sets <c>DO_NOT_TRACK=1</c>
+    /// and <c>LEAN_CTX_TELEMETRY=0</c>. Only for the client the session creates.
+    /// </summary>
+    public bool Telemetry
+    {
+        get => instanceOptions.Telemetry;
+        init => InstanceOptions = instanceOptions with { Telemetry = value };
+    }
+
+    /// <summary>Both host options of the default instance client as one value.</summary>
+    public InstanceOptions InstanceOptions
+    {
+        get => instanceOptions;
+        init
+        {
+            if (value is null)
+                throw new ConfigurationError("instance options must not be null");
+            if (explicitInstance && !value.IsDefault)
+                throw new ConfigurationError(
+                    "storage_root and telemetry configure the default instance client; " +
+                    "set them on the instance client passed as engine");
+            instanceOptions = value;
+            if (!explicitInstance)
+                Instance = new SubprocessInstanceClient { InstanceOptions = value };
+        }
+    }
 
     /// <summary>Deprecated alias of <see cref="Instance"/>; removed in 2.0.</summary>
     [Obsolete("Use Instance; removed in 2.0")]

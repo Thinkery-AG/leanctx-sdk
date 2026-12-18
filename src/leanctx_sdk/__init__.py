@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-LeanCTX-SDK-Source-1.0
-"""LeanCTX SDK Stable v1 public surface.
+"""LeanCTX | SDK Stable v1 public surface.
 
 The five Product primitives are ContextSession, ContextSource, ContextView,
 ContextPlan, and ContextReceipt. Experimental local-context APIs live under
@@ -10,7 +10,7 @@ docs/ENGINE-PLANNING.md. SDK 1.3 renames the Engine names to Instance names; the
 Engine names stay importable as deprecated aliases until SDK 2.0.
 """
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 from .agent import (
     AGENT_TOOLS_INTERFACE_VERSION,

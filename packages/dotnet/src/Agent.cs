@@ -209,6 +209,10 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
         ("1.0.0", 1, 1, "3.12.0"),
         ("1.0.0", 1, 1, "3.12.1"),
         ("1.0.0", 1, 1, "3.12.2"),
+        ("1.0.0", 1, 1, "3.12.3"),
+        ("1.0.0", 1, 1, "3.12.6"),
+        ("1.0.0", 1, 1, "3.12.7"),
+        ("1.0.0", 1, 1, "3.12.23"),
     };
     // agent-tools-compatibility: end
     private static readonly HashSet<string> ReadTools = SetOf(
@@ -254,7 +258,26 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
         string? engineBinary,
         double timeout,
         GitLabSource? gitlabSource)
+        : this(projectRoot, task, permissions, executionPolicy, engineBinary, timeout, gitlabSource, null)
     {
+    }
+
+    /// <summary>
+    /// Starts the instance with host <see cref="Thinkery.LeanCtx.InstanceOptions"/> (storage root,
+    /// telemetry); null for the defaults. An explicit storage root or telemetry
+    /// opt-out replaces the inherited <c>LEAN_CTX_*_DIR</c> and <c>DO_NOT_TRACK</c> values.
+    /// </summary>
+    public AgentContext(
+        string projectRoot,
+        string? task,
+        AgentPermissions? permissions,
+        ExecutionPolicy? executionPolicy,
+        string? engineBinary,
+        double timeout,
+        GitLabSource? gitlabSource,
+        InstanceOptions? instanceOptions)
+    {
+        InstanceOptions = instanceOptions ?? new InstanceOptions();
         ProjectRoot = ValidateProjectRoot(projectRoot);
         Task = task is null ? string.Empty : WireJson.Text(task, "task", WireJson.MaxTaskBytes, controls: false);
         Permissions = permissions ?? new AgentPermissions();
@@ -310,6 +333,10 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
     public string EngineBinary => InstanceBinary;
     public double Timeout { get; }
     public GitLabSource? GitLabSource => gitlabSource;
+    /// <summary>Storage root and telemetry the instance was started with.</summary>
+    public InstanceOptions InstanceOptions { get; }
+    public string? StorageRoot => InstanceOptions.StorageRoot;
+    public bool Telemetry => InstanceOptions.Telemetry;
     public IReadOnlyList<string> Capabilities => capabilitiesValue;
     /// <summary>
     /// How the instance's process tree is contained; see <see cref="Thinkery.LeanCtx.SessionContainment"/>.
@@ -350,6 +377,20 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
         OpenCoreAsync(projectRoot, task, permissions, executionPolicy, engineBinary,
             timeout, gitlabSource, cancellationToken);
 
+    /// <summary>Opens with host instance options (storage root, telemetry); null for the defaults.</summary>
+    public static Task<AgentContext> OpenAsync(
+        string projectRoot,
+        string? task,
+        AgentPermissions? permissions,
+        ExecutionPolicy? executionPolicy,
+        string? engineBinary,
+        double timeout,
+        GitLabSource? gitlabSource,
+        InstanceOptions? instanceOptions,
+        CancellationToken cancellationToken) =>
+        OpenCoreAsync(projectRoot, task, permissions, executionPolicy, engineBinary,
+            timeout, gitlabSource, cancellationToken, instanceOptions);
+
     private static async Task<AgentContext> OpenCoreAsync(
         string projectRoot,
         string? task,
@@ -358,10 +399,11 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
         string? engineBinary,
         double timeout,
         GitLabSource? gitlabSource,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        InstanceOptions? instanceOptions = null)
     {
         var context = new AgentContext(projectRoot, task, permissions, executionPolicy,
-            engineBinary, timeout, gitlabSource);
+            engineBinary, timeout, gitlabSource, instanceOptions);
         try
         {
             await context.ReadyAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -395,6 +437,14 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
         string? engineBinary, double timeout, GitLabSource? gitlabSource) =>
         OpenAsync(projectRoot, task, permissions, executionPolicy, engineBinary,
             timeout, gitlabSource).GetAwaiter().GetResult();
+
+    /// <summary>Opens with host instance options (storage root, telemetry); null for the defaults.</summary>
+    public static AgentContext Open(string projectRoot, string? task,
+        AgentPermissions? permissions, ExecutionPolicy? executionPolicy,
+        string? engineBinary, double timeout, GitLabSource? gitlabSource,
+        InstanceOptions? instanceOptions) =>
+        OpenAsync(projectRoot, task, permissions, executionPolicy, engineBinary,
+            timeout, gitlabSource, instanceOptions, CancellationToken.None).GetAwaiter().GetResult();
 
     public async Task<ToolResult> CallAsync(
         string tool,
@@ -617,7 +667,7 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
     {
         await CloseAsync().ConfigureAwait(false);
         return await OpenAsync(ProjectRoot, Task.Length == 0 ? null : Task, Permissions, ExecutionPolicy,
-            InstanceBinary, Timeout, gitlabSource).ConfigureAwait(false);
+            InstanceBinary, Timeout, gitlabSource, InstanceOptions, CancellationToken.None).ConfigureAwait(false);
     }
 
     public AgentContext Reconnect() => ReconnectAsync().GetAwaiter().GetResult();
@@ -1149,6 +1199,9 @@ public sealed class AgentContext : IAsyncDisposable, IDisposable
                 if (value is not null) child.StartInfo.Environment[name] = value;
             }
         }
+        // An explicit storage root or telemetry opt-out replaces the inherited
+        // store variables above: a fixed allowlist, empty for the defaults.
+        InstanceStorage.Apply(child.StartInfo.Environment, InstanceOptions.StorageRoot, InstanceOptions.Telemetry);
         SessionContainmentProtocol.Request(child.StartInfo);
         try
         {
@@ -1319,7 +1372,29 @@ public sealed class AsyncAgentContext : IAsyncDisposable
     private readonly ExecutionPolicy? executionPolicy;
     private readonly string? engineBinary;
     private readonly double timeout;
+    private InstanceOptions instanceOptions = new();
     private AgentContext? context;
+
+    /// <summary>Storage root of the instance; see <see cref="InstanceOptions.StorageRoot"/>.</summary>
+    public string? StorageRoot
+    {
+        get => instanceOptions.StorageRoot;
+        init => instanceOptions = instanceOptions with { StorageRoot = value };
+    }
+
+    /// <summary>False sets <c>DO_NOT_TRACK=1</c> and <c>LEAN_CTX_TELEMETRY=0</c> for the instance.</summary>
+    public bool Telemetry
+    {
+        get => instanceOptions.Telemetry;
+        init => instanceOptions = instanceOptions with { Telemetry = value };
+    }
+
+    /// <summary>Both host options as one value.</summary>
+    public InstanceOptions InstanceOptions
+    {
+        get => instanceOptions;
+        init => instanceOptions = value ?? throw new ConfigurationError("instance options must not be null");
+    }
 
     public AsyncAgentContext(
         string projectRoot,
@@ -1339,8 +1414,9 @@ public sealed class AsyncAgentContext : IAsyncDisposable
 
     public async Task<AsyncAgentContext> OpenAsync(CancellationToken cancellationToken = default)
     {
-        context ??= await AgentContext.OpenAsync(projectRoot, task, permissions,
-            executionPolicy, engineBinary, timeout, cancellationToken).ConfigureAwait(false);
+        // No task is null, as AgentContext.ReconnectAsync passes it; "" is refused.
+        context ??= await AgentContext.OpenAsync(projectRoot, task.Length == 0 ? null : task, permissions,
+            executionPolicy, engineBinary, timeout, null, instanceOptions, cancellationToken).ConfigureAwait(false);
         return this;
     }
 

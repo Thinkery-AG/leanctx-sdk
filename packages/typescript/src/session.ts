@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ArtifactIntegrityError,
+  ConfigurationError,
   InstanceError,
   InstanceExecutionError,
   InstanceProtocolError,
@@ -30,6 +31,10 @@ export type ContextSessionOptions = Readonly<{
   taskId?: string;
   failOpen?: boolean;
   engine?: InstanceClient;
+  /** Storage root for the default instance client; see `SubprocessInstanceClientOptions.storageRoot`. */
+  storageRoot?: string;
+  /** Telemetry for the default instance client; `false` opts out. Default `true`. */
+  telemetry?: boolean;
 }>;
 
 function runtimeId(prefix: string): string { return `${prefix}-${randomUUID().replaceAll("-", "")}`; }
@@ -56,7 +61,9 @@ export class ContextSession {
     this.sessionId = options.sessionId ?? runtimeId("session");
     this.taskId = options.taskId ?? runtimeId("task");
     this.failOpen = options.failOpen ?? false;
-    this.engine = options.engine ?? new SubprocessInstanceClient();
+    const storageSelected = options.storageRoot !== undefined || (options.telemetry !== undefined && options.telemetry !== true);
+    if (options.engine !== undefined && storageSelected) throw new ConfigurationError("storageRoot and telemetry configure the default instance client; set them on the instance client passed as engine");
+    this.engine = options.engine ?? new SubprocessInstanceClient(storageSelected ? { storageRoot: options.storageRoot, telemetry: options.telemetry } : {});
   }
 
   get state(): SessionState { return this.stateValue; }

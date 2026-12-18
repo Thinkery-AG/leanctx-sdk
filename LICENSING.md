@@ -4,7 +4,7 @@ LeanCTX has two deliberately separate products:
 
 - LeanCTX | OSS (lean-ctx) is open source under Apache-2.0 and remains independently
   useful.
-- LeanCTX SDK is source-available under the included LeanCTX SDK Source
+- LeanCTX | SDK is source-available under the included LeanCTX SDK Source
   License 1.0.
 
 The SDK license permits development, CI, testing, staging, evaluation, proofs

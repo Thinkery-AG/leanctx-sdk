@@ -661,7 +661,14 @@ type SubprocessInstanceClient struct {
 	// Deprecated: use InstanceBinary. Used only when InstanceBinary is empty.
 	EngineBinary string
 	Timeout      time.Duration
-	mu           sync.Mutex
+	// StorageRoot is a host-selected absolute directory the instance keeps
+	// every store in (config, data, state, cache, and a private home), or ""
+	// for the account's default locations. See StorageEnvNames.
+	StorageRoot string
+	// DisableTelemetry sets DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0 for the
+	// instance. The zero value keeps today's environment.
+	DisableTelemetry bool
+	mu               sync.Mutex
 	// Session containment of the most recent Engine run that reached its end.
 	containmentMu sync.Mutex
 	lastContained bool
@@ -685,6 +692,11 @@ type SubprocessInstanceClientOptions struct {
 	// Deprecated: use InstanceBinary. Used only when InstanceBinary is empty.
 	EngineBinary string
 	Timeout      time.Duration
+	// StorageRoot places every instance store inside this absolute directory
+	// (created 0700 if missing; its parent must exist). "" keeps the defaults.
+	StorageRoot string
+	// DisableTelemetry sets DO_NOT_TRACK=1 and LEAN_CTX_TELEMETRY=0.
+	DisableTelemetry bool
 }
 
 func NewSubprocessInstanceClient(options ...SubprocessInstanceClientOptions) (*SubprocessInstanceClient, error) {
@@ -707,7 +719,11 @@ func NewSubprocessInstanceClient(options ...SubprocessInstanceClientOptions) (*S
 	if option.Timeout < 100*time.Millisecond || option.Timeout > 120*time.Second {
 		return nil, NewConfigurationError("timeout must be between 0.1 and 120 seconds")
 	}
-	return &SubprocessInstanceClient{InstanceBinary: option.InstanceBinary, Timeout: option.Timeout}, nil
+	storageRoot, err := validateStorageRoot(option.StorageRoot)
+	if err != nil {
+		return nil, err
+	}
+	return &SubprocessInstanceClient{InstanceBinary: option.InstanceBinary, Timeout: option.Timeout, StorageRoot: storageRoot, DisableTelemetry: option.DisableTelemetry}, nil
 }
 
 func (c *SubprocessInstanceClient) configured() error {
@@ -1044,6 +1060,15 @@ func (c *SubprocessInstanceClient) run(parent context.Context, operation, root, 
 	command := exec.Command(binary, args...)
 	command.Dir = root
 	command.Env = []string{"LC_ALL=C", "LANG=C", "TZ=UTC", "PYTHONHASHSEED=0"}
+	// Host-selected storage root and telemetry opt-out: a fixed allowlist,
+	// nothing added unless the host set the options.
+	storageRoot, err := validateStorageRoot(c.StorageRoot)
+	if err != nil {
+		return nil, err
+	}
+	if command.Env, err = withInstanceEnvironment(command.Env, storageRoot, c.DisableTelemetry); err != nil {
+		return nil, err
+	}
 	configureProcessGroup(command)
 	requestSessionContainment(command)
 	stdout, err := command.StdoutPipe()

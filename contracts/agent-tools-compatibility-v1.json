@@ -1,7 +1,7 @@
 {
   "contract": "leanctx-agent-tools-compatibility",
   "schema_version": 1,
-  "sdk_version": "1.3.0",
+  "sdk_version": "1.4.0",
   "rule": "A hello is accepted only if its interface, schema and transport are the ones this SDK speaks and its (interface, schema, transport, engine) is a row of `pairs`. A pair that is not a row is unsupported, even if it would handshake. Nothing else of the hello check is replaced: field set, permission mirror and required capabilities are checked as before.",
   "declared_interfaces": [
     {
@@ -87,6 +87,50 @@
       "evidence": {
         "report": "report-2026-11-05.json (retained by the release owner; not published)",
         "sha256": "ef1bcffadd5440f6ee8bd687599eeb4337e188a55302e776b38e848623c3e6cc"
+      }
+    },
+    {
+      "agent_tools_interface_version": "1.0.0",
+      "schema_version": 1,
+      "transport_version": 1,
+      "engine_version": "3.12.3",
+      "basis": "tested_pair",
+      "evidence": {
+        "report": "pending-3.12.3.json (pending record retained by the release owner; no run yet; not published)",
+        "sha256": "71b8ae4aab14506ca5679f1d272e6c4baf6a45c0975ccf6c466727aaacb1af79"
+      }
+    },
+    {
+      "agent_tools_interface_version": "1.0.0",
+      "schema_version": 1,
+      "transport_version": 1,
+      "engine_version": "3.12.6",
+      "basis": "tested_pair",
+      "evidence": {
+        "report": "pending-3.12.6.json (pending record retained by the release owner; no run yet; not published)",
+        "sha256": "186de9d54b3ec2c5bff7109847d82f8b1cdbeed4be29410b8731a94c3bf8bf20"
+      }
+    },
+    {
+      "agent_tools_interface_version": "1.0.0",
+      "schema_version": 1,
+      "transport_version": 1,
+      "engine_version": "3.12.7",
+      "basis": "tested_pair",
+      "evidence": {
+        "report": "report-2026-11-23.json (retained by the release owner; not published)",
+        "sha256": "9ac4662db9dfedaa5362d07c1fe377232d413cdca88f6bee0e64e3ef9e59cd4f"
+      }
+    },
+    {
+      "agent_tools_interface_version": "1.0.0",
+      "schema_version": 1,
+      "transport_version": 1,
+      "engine_version": "3.12.23",
+      "basis": "tested_pair",
+      "evidence": {
+        "report": "report-2026-12-18.json (retained by the release owner; not published)",
+        "sha256": "5317cfcc94c8f5af1fd43dd6e5175e5a69398dace9b38eca50262695d891e48e"
       }
     }
   ]

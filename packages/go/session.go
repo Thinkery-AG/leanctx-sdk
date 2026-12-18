@@ -20,6 +20,11 @@ type SessionOptions struct {
 	Instance    InstanceClient
 	// Deprecated: use Instance. Used only when Instance is nil.
 	Engine InstanceClient
+	// StorageRoot and DisableTelemetry configure the default instance client
+	// (see SubprocessInstanceClientOptions). With Instance or Engine set they
+	// are refused: set them on that client instead.
+	StorageRoot      string
+	DisableTelemetry bool
 }
 
 // CompletionOptions carries explicit host outcome and deterministic usage.
@@ -73,8 +78,11 @@ func NewContextSession(task string, options ...SessionOptions) (*ContextSession,
 	if engine == nil {
 		engine = option.Engine
 	}
+	if engine != nil && (option.StorageRoot != "" || option.DisableTelemetry) {
+		return nil, NewConfigurationError("storage_root and telemetry configure the default instance client; set them on the instance client passed as Instance")
+	}
 	if engine == nil {
-		created, err := NewSubprocessInstanceClient()
+		created, err := NewSubprocessInstanceClient(SubprocessInstanceClientOptions{StorageRoot: option.StorageRoot, DisableTelemetry: option.DisableTelemetry})
 		if err != nil {
 			return nil, err
 		}

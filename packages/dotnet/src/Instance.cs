@@ -137,6 +137,33 @@ public class SubprocessInstanceClient : InstanceClient
     public string EngineBinary => InstanceBinary;
     public double Timeout { get; }
 
+    private InstanceOptions instanceOptions = new();
+
+    /// <summary>
+    /// Host-selected directory the instance keeps every store in (config, data,
+    /// state, cache, and a private home), or null for the account's default
+    /// locations; see <see cref="InstanceOptions.StorageRoot"/>. Set it with an
+    /// object initializer: <c>new SubprocessInstanceClient(binary) { StorageRoot = root }</c>.
+    /// </summary>
+    public string? StorageRoot
+    {
+        get => instanceOptions.StorageRoot;
+        init => instanceOptions = instanceOptions with { StorageRoot = value };
+    }
+
+    /// <summary>False sets <c>DO_NOT_TRACK=1</c> and <c>LEAN_CTX_TELEMETRY=0</c> for the instance.</summary>
+    public bool Telemetry
+    {
+        get => instanceOptions.Telemetry;
+        init => instanceOptions = instanceOptions with { Telemetry = value };
+    }
+
+    /// <summary>Both host options as one value.</summary>
+    public InstanceOptions InstanceOptions
+    {
+        get => instanceOptions;
+        init => instanceOptions = value ?? throw new ConfigurationError("instance options must not be null");
+    }
     internal static object ParseForTest(byte[] response) => ParseResponse(response);
 
     public ContextView ContextView(ContextPlan plan) =>
@@ -328,6 +355,9 @@ public class SubprocessInstanceClient : InstanceClient
         process.StartInfo.Environment["LC_ALL"] = "C";
         process.StartInfo.Environment["PYTHONHASHSEED"] = "0";
         process.StartInfo.Environment["TZ"] = "UTC";
+        // Host-selected storage root and telemetry opt-out: a fixed allowlist,
+        // empty unless the host set the options.
+        InstanceStorage.Apply(process.StartInfo.Environment, instanceOptions.StorageRoot, instanceOptions.Telemetry);
         SessionContainmentProtocol.Request(process.StartInfo);
         try
         {

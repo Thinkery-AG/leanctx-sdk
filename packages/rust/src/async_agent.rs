@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LeanCTX-SDK-Source-1.0
 
 // Source resolution: private containment and cleanup tests retained.
-// Paired with LeanCTX 3.12.2 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1).
+// Paired with LeanCTX 3.12.23 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7).
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -20,6 +20,7 @@ use crate::agent::{
     ReadMode, ToolResult,
 };
 use crate::errors::{boxed, InstanceExecutionError, SdkResult};
+use crate::instance_storage::InstanceStorage;
 
 #[derive(Debug)]
 pub struct AsyncAgentContext {
@@ -51,6 +52,7 @@ impl AsyncAgentContext {
             None,
             Duration::from_secs(30),
             Some(gitlab_source),
+            InstanceStorage::default(),
         )
         .await
     }
@@ -73,6 +75,7 @@ impl AsyncAgentContext {
             instance_binary,
             timeout,
             Some(gitlab_source),
+            InstanceStorage::default(),
         )
         .await
     }
@@ -156,6 +159,7 @@ impl AsyncAgentContext {
         let instance_binary = self.context.instance_binary().to_owned();
         let timeout = self.context.timeout();
         let gitlab_source = self.context.gitlab_source().cloned();
+        let storage = self.context.storage().clone();
         self.close().await?;
         Self::open_with_configuration_and_gitlab_source(
             project_root,
@@ -165,6 +169,7 @@ impl AsyncAgentContext {
             Some(instance_binary),
             timeout,
             gitlab_source,
+            storage,
         )
         .await
     }
@@ -185,6 +190,7 @@ impl AsyncAgentContext {
             instance_binary,
             timeout,
             None,
+            InstanceStorage::default(),
         )
         .await
     }
@@ -198,6 +204,7 @@ impl AsyncAgentContext {
         instance_binary: Option<PathBuf>,
         timeout: Duration,
         gitlab_source: Option<GitLabSource>,
+        storage: InstanceStorage,
     ) -> SdkResult<Self> {
         open_operation_with_gitlab_source(
             project_root,
@@ -207,6 +214,7 @@ impl AsyncAgentContext {
             instance_binary,
             timeout,
             gitlab_source,
+            storage,
         )
         .await
     }
@@ -237,6 +245,7 @@ fn open_operation_with_gitlab_source(
     instance_binary: Option<PathBuf>,
     timeout: Duration,
     gitlab_source: Option<GitLabSource>,
+    storage: InstanceStorage,
 ) -> AsyncOperation<AsyncAgentContext> {
     let control = Arc::new(OperationControl::new());
     AsyncOperation::new(control, move |control| {
@@ -249,6 +258,7 @@ fn open_operation_with_gitlab_source(
             instance_binary,
             timeout,
             gitlab_source,
+            storage,
             move |context| hook_control.install_termination(context.termination_handle()),
         )?;
         if control.is_cancelled() {
@@ -871,7 +881,7 @@ mod tests {
                 "ctx_symbol",
                 "ctx_tree"
             ],
-            "engine_version": "3.12.2",
+            "engine_version": "3.12.23",
             "schema_version": 1,
             "transport_version": 1
         });
@@ -912,7 +922,7 @@ done"#,
                 "ctx_symbol",
                 "ctx_tree"
             ],
-            "engine_version": "3.12.2",
+            "engine_version": "3.12.23",
             "schema_version": 1,
             "transport_version": 1
         });
@@ -1234,6 +1244,7 @@ done"#,
             Some(script),
             Duration::from_secs(5),
             None,
+            InstanceStorage::default(),
         ));
         assert!(matches!(poll_once(pending.as_mut()), Poll::Pending));
         let pid = wait_for_pid(&descendant_path)?;
@@ -1293,7 +1304,7 @@ done"#,
                 "ctx_symbol",
                 "ctx_tree"
             ],
-            "engine_version": "3.12.2",
+            "engine_version": "3.12.23",
             "schema_version": 1,
             "transport_version": 1
         });
@@ -1330,7 +1341,7 @@ sleep 30"#,
                 "ctx_symbol",
                 "ctx_tree"
             ],
-            "engine_version": "3.12.2",
+            "engine_version": "3.12.23",
             "schema_version": 1,
             "transport_version": 1
         });

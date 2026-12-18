@@ -16,6 +16,7 @@ use crate::errors::{
     PolicyAdmissionError, SdkResult, SourceUnavailableError, UnsupportedInstanceError,
     ValidationError,
 };
+use crate::instance_storage::InstanceStorage;
 use crate::process::terminate_process_tree;
 use crate::protocol::{
     canonical_bytes, exact_keys, existing_directory, json_integer, json_string, normalize_path,
@@ -47,6 +48,8 @@ pub struct SubprocessInstanceClient {
     /// Whether the most recent completed instance run was started through the
     /// instance's session starter. Shared by the clones of one client.
     last_contained: Arc<AtomicBool>,
+    /// Host-selected storage root and telemetry opt-out.
+    storage: InstanceStorage,
 }
 
 impl SubprocessInstanceClient {
@@ -56,7 +59,41 @@ impl SubprocessInstanceClient {
             instance_binary,
             timeout,
             last_contained: Arc::new(AtomicBool::new(false)),
+            storage: InstanceStorage::default(),
         })
+    }
+
+    /// Keeps every instance store (config, data, state, cache and a private
+    /// home with its XDG base directories) inside `root`.
+    ///
+    /// `root` must be absolute (a leading `~` is expanded) and its parent
+    /// must exist. Before each run the SDK creates the root and its
+    /// subdirectories with mode 0700 and refuses entries that are symbolic
+    /// links, not directories, or owned by another user. Only the
+    /// allowlisted variables `LEAN_CTX_{CONFIG,DATA,STATE,CACHE}_DIR`,
+    /// `HOME`, `USERPROFILE` and `XDG_{CONFIG,DATA,STATE,CACHE}_HOME`
+    /// (plus `APPDATA` and `LOCALAPPDATA` on Windows) are set from it.
+    pub fn with_storage_root(mut self, root: impl AsRef<Path>) -> SdkResult<Self> {
+        self.storage = InstanceStorage::new(Some(root.as_ref()), self.storage.telemetry())?;
+        Ok(self)
+    }
+
+    /// `false` starts the instance with `DO_NOT_TRACK=1` and
+    /// `LEAN_CTX_TELEMETRY=0`. The default, `true`, adds nothing.
+    pub fn with_telemetry(mut self, telemetry: bool) -> Self {
+        self.storage = self.storage.with_telemetry(telemetry);
+        self
+    }
+
+    /// The validated storage root, or `None` for the account's default stores.
+    pub fn storage_root(&self) -> Option<&Path> {
+        self.storage.root()
+    }
+
+    /// Whether the instance may send telemetry (`false` after
+    /// [`Self::with_telemetry`]`(false)`).
+    pub fn telemetry(&self) -> bool {
+        self.storage.telemetry()
     }
 
     /// How the process tree of the most recent completed instance run was
@@ -156,13 +193,16 @@ impl SubprocessInstanceClient {
         result.and_then(|raw| parse_response(&raw))
     }
 
-    pub(crate) fn run(
+    /// The instance command for one run: a cleared environment with the
+    /// fixed variables and, only when the host set them, the storage and
+    /// telemetry variables.
+    pub(crate) fn command(
         &self,
+        binary: &Path,
         operation: &str,
         project_root: &Path,
         request_path: &Path,
-    ) -> SdkResult<Vec<u8>> {
-        let binary = self.resolve_binary()?;
+    ) -> SdkResult<Command> {
         let mut command = Command::new(binary);
         command
             .arg("engine")
@@ -180,6 +220,9 @@ impl SubprocessInstanceClient {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // Host-selected storage root and telemetry opt-out: a fixed allowlist,
+        // empty unless the host set the options.
+        self.storage.apply(&mut command)?;
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -189,6 +232,17 @@ impl SubprocessInstanceClient {
         // session starter, on Windows it joins a kill-on-close job. An instance
         // without the mode ignores the variable and acknowledges nothing.
         command.env(crate::agent_io::SESSION_CONTAINMENT_ENV, "1");
+        Ok(command)
+    }
+
+    pub(crate) fn run(
+        &self,
+        operation: &str,
+        project_root: &Path,
+        request_path: &Path,
+    ) -> SdkResult<Vec<u8>> {
+        let binary = self.resolve_binary()?;
+        let mut command = self.command(&binary, operation, project_root, request_path)?;
         let mut child = command.spawn().map_err(|_| {
             boxed(InstanceUnavailable::new(
                 "LeanCTX instance process could not be started",
@@ -511,6 +565,7 @@ impl Default for SubprocessInstanceClient {
             instance_binary: None,
             timeout: Duration::from_secs(30),
             last_contained: Arc::new(AtomicBool::new(false)),
+            storage: InstanceStorage::default(),
         }
     }
 }

@@ -82,8 +82,8 @@ Go requires no upload: the scoped Git tag is the module release. The other
 language tags publish only after all five non-Python SDK build, test, package,
 and clean-install jobs pass.
 
-The public SDK 1.1.0 release requires Engine 3.10.1; current `main` sources
-target Engine 3.12.2. Verify each registry artifact before describing it as
+The public SDK 1.3.0 release requires Engine 3.12.2; current `main` sources
+target Engine 3.12.23 (unreleased 1.4.0 candidate). Verify each registry artifact before describing it as
 published; source package version metadata alone is not publication evidence.
 
 ## Registry trust

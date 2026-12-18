@@ -38,8 +38,8 @@ public final class AgentContext implements AutoCloseable {
     public static final String AGENT_TOOLS_INTERFACE_VERSION = "1.0.0";
     public static final int AGENT_TOOLS_SCHEMA_VERSION = 1;
     public static final int AGENT_TOOLS_TRANSPORT_VERSION = 1;
-    // Paired with LeanCTX 3.12.2 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1).
-    public static final String SUPPORTED_AGENT_TOOLS_ENGINE_VERSION = "3.12.2";
+    // Paired with LeanCTX 3.12.23 (the matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7).
+    public static final String SUPPORTED_AGENT_TOOLS_ENGINE_VERSION = "3.12.23";
 
     private record EnginePair(String iface, int schema, int transport, String engine) {}
 
@@ -55,7 +55,11 @@ public final class AgentContext implements AutoCloseable {
             new EnginePair("1.0.0", 1, 1, "3.11.5"),
             new EnginePair("1.0.0", 1, 1, "3.12.0"),
             new EnginePair("1.0.0", 1, 1, "3.12.1"),
-            new EnginePair("1.0.0", 1, 1, "3.12.2"));
+            new EnginePair("1.0.0", 1, 1, "3.12.2"),
+            new EnginePair("1.0.0", 1, 1, "3.12.3"),
+            new EnginePair("1.0.0", 1, 1, "3.12.6"),
+            new EnginePair("1.0.0", 1, 1, "3.12.7"),
+            new EnginePair("1.0.0", 1, 1, "3.12.23"));
     // agent-tools-compatibility: end
 
     private static final int MAX_REQUEST_BYTES = 1024 * 1024;
@@ -87,6 +91,8 @@ public final class AgentContext implements AutoCloseable {
     private final String instanceBinary;
     private final double timeout;
     private final GitLabSource gitlabSource;
+    private final Path storageRoot;
+    private final boolean telemetry;
     private final AtomicLong nextId = new AtomicLong();
     private final ConcurrentHashMap<String, PendingCall> pending = new ConcurrentHashMap<>();
     private final Object writeLock = new Object();
@@ -123,6 +129,21 @@ public final class AgentContext implements AutoCloseable {
     public AgentContext(String projectRoot, String task, AgentPermissions permissions,
                         ExecutionPolicy executionPolicy, String instanceBinary, double timeout,
                         GitLabSource gitlabSource) {
+        this(projectRoot, task, permissions, executionPolicy, instanceBinary, timeout, gitlabSource,
+                null, true);
+    }
+
+    /**
+     * @param storageRoot host-selected directory the instance keeps every store in
+     *     (config, data, state, cache, and a private home), or null for the
+     *     account's default locations; when set it replaces the inherited
+     *     {@code LEAN_CTX_*_DIR} variables. See
+     *     {@link SubprocessInstanceClient#SubprocessInstanceClient(String, double, Path, boolean)}.
+     * @param telemetry false sets {@code DO_NOT_TRACK=1} and {@code LEAN_CTX_TELEMETRY=0}
+     */
+    public AgentContext(String projectRoot, String task, AgentPermissions permissions,
+                        ExecutionPolicy executionPolicy, String instanceBinary, double timeout,
+                        GitLabSource gitlabSource, Path storageRoot, boolean telemetry) {
         this.projectRoot = canonicalRoot(projectRoot);
         this.task = boundedTask(task);
         this.permissions = permissions == null ? new AgentPermissions() : permissions;
@@ -139,7 +160,116 @@ public final class AgentContext implements AutoCloseable {
         this.instanceBinary = instanceBinary;
         this.timeout = timeout;
         this.gitlabSource = gitlabSource;
+        this.storageRoot = InstanceStorage.validateStorageRoot(storageRoot);
+        this.telemetry = telemetry;
         startTransactional();
+    }
+
+    public AgentContext(Path projectRoot, String task, AgentPermissions permissions,
+                        ExecutionPolicy executionPolicy, Path instanceBinary, double timeout,
+                        GitLabSource gitlabSource, Path storageRoot, boolean telemetry) {
+        this(projectRoot == null ? null : projectRoot.toString(), task, permissions,
+                executionPolicy, instanceBinary == null ? null : instanceBinary.toString(), timeout,
+                gitlabSource, storageRoot, telemetry);
+    }
+
+    /** Builder for every option, including the storage root and telemetry. */
+    public static Builder builder(String projectRoot) {
+        return new Builder(projectRoot);
+    }
+
+    public static Builder builder(Path projectRoot) {
+        return new Builder(projectRoot == null ? null : projectRoot.toString());
+    }
+
+    /** Host-selected storage root, or null for the account's default locations. */
+    public Path storageRoot() {
+        return storageRoot;
+    }
+
+    public Path getStorageRoot() {
+        return storageRoot;
+    }
+
+    /** False when the instance runs with {@code DO_NOT_TRACK=1} and {@code LEAN_CTX_TELEMETRY=0}. */
+    public boolean telemetry() {
+        return telemetry;
+    }
+
+    public boolean isTelemetry() {
+        return telemetry;
+    }
+
+    /** Fluent construction of an {@link AgentContext}; {@link #open()} starts the instance. */
+    public static final class Builder {
+        private final String projectRoot;
+        private String task = "";
+        private AgentPermissions permissions = new AgentPermissions();
+        private ExecutionPolicy executionPolicy = new ExecutionPolicy();
+        private String instanceBinary = "lean-ctx";
+        private double timeout = 30.0;
+        private GitLabSource gitlabSource;
+        private Path storageRoot;
+        private boolean telemetry = true;
+
+        private Builder(String projectRoot) {
+            this.projectRoot = projectRoot;
+        }
+
+        public Builder task(String task) {
+            this.task = task;
+            return this;
+        }
+
+        public Builder permissions(AgentPermissions permissions) {
+            this.permissions = permissions;
+            return this;
+        }
+
+        public Builder executionPolicy(ExecutionPolicy executionPolicy) {
+            this.executionPolicy = executionPolicy;
+            return this;
+        }
+
+        public Builder instanceBinary(String instanceBinary) {
+            this.instanceBinary = instanceBinary;
+            return this;
+        }
+
+        public Builder instanceBinary(Path instanceBinary) {
+            this.instanceBinary = instanceBinary == null ? null : instanceBinary.toString();
+            return this;
+        }
+
+        public Builder timeout(double timeout) {
+            this.timeout = timeout;
+            return this;
+        }
+
+        public Builder gitlabSource(GitLabSource gitlabSource) {
+            this.gitlabSource = gitlabSource;
+            return this;
+        }
+
+        public Builder storageRoot(Path storageRoot) {
+            this.storageRoot = storageRoot;
+            return this;
+        }
+
+        public Builder storageRoot(String storageRoot) {
+            this.storageRoot = storageRoot == null ? null : InstanceStorage.validateStorageRoot(storageRoot);
+            return this;
+        }
+
+        public Builder telemetry(boolean telemetry) {
+            this.telemetry = telemetry;
+            return this;
+        }
+
+        public AgentContext open() {
+            return new AgentContext(projectRoot, task, permissions, executionPolicy, instanceBinary,
+                    timeout, gitlabSource, storageRoot, telemetry);
+        }
     }
 
     public AgentContext(Path projectRoot, String task, AgentPermissions permissions,
@@ -472,7 +602,7 @@ public final class AgentContext implements AutoCloseable {
     public AgentContext reconnect() {
         close();
         return new AgentContext(projectRoot.toString(), task, permissions, executionPolicy,
-                instanceBinary, timeout, gitlabSource);
+                instanceBinary, timeout, gitlabSource, storageRoot, telemetry);
     }
 
     @Override
@@ -520,6 +650,9 @@ public final class AgentContext implements AutoCloseable {
                     if (value != null) environment.put(name, value);
                 }
             }
+            // An explicit storage root or telemetry opt-out replaces the inherited
+            // store variables above: a fixed allowlist, empty for the defaults.
+            environment.putAll(InstanceStorage.instanceEnvironment(storageRoot, telemetry));
             SessionContainment.request(environment);
             process = builder.start();
             stdoutReader = Thread.ofVirtual().name("leanctx-agent-stdout").start(this::readLoop);

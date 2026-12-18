@@ -34,6 +34,8 @@ public class SubprocessInstanceClient implements InstanceClient {
     private static final Pattern STDERR_CODE = Pattern.compile("(?:^|\\n)engine:\\s*([a-z0-9_]+)");
     private final String instanceBinary;
     private final double timeout;
+    private final Path storageRoot;
+    private final boolean telemetry;
 
     public SubprocessInstanceClient() {
         this("lean-ctx", 30.0);
@@ -48,6 +50,20 @@ public class SubprocessInstanceClient implements InstanceClient {
     }
 
     public SubprocessInstanceClient(String instanceBinary, double timeout) {
+        this(instanceBinary, timeout, null, true);
+    }
+
+    /**
+     * @param storageRoot host-selected directory the instance keeps every store in
+     *     (config, data, state, cache, and a private home), or null for the
+     *     account's default locations; its parent must exist. Each run creates
+     *     the root and its subdirectories with owner-only permissions and refuses
+     *     entries that are links, not directories, or owned by another user.
+     * @param telemetry false sets {@code DO_NOT_TRACK=1} and
+     *     {@code LEAN_CTX_TELEMETRY=0} for the instance
+     */
+    public SubprocessInstanceClient(String instanceBinary, double timeout, Path storageRoot,
+                                    boolean telemetry) {
         if (instanceBinary == null || instanceBinary.isEmpty()) {
             throw new ConfigurationError("instance_binary must not be empty");
         }
@@ -56,10 +72,87 @@ public class SubprocessInstanceClient implements InstanceClient {
         }
         this.instanceBinary = instanceBinary;
         this.timeout = timeout;
+        this.storageRoot = InstanceStorage.validateStorageRoot(storageRoot);
+        this.telemetry = telemetry;
     }
 
     public SubprocessInstanceClient(Path instanceBinary, double timeout) {
         this(instanceBinary == null ? null : instanceBinary.toString(), timeout);
+    }
+
+    public SubprocessInstanceClient(Path instanceBinary, double timeout, Path storageRoot,
+                                    boolean telemetry) {
+        this(instanceBinary == null ? null : instanceBinary.toString(), timeout, storageRoot,
+                telemetry);
+    }
+
+    /** Builder for the instance binary, timeout, storage root and telemetry options. */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /** Host-selected storage root, or null for the account's default locations. */
+    public Path storageRoot() {
+        return storageRoot;
+    }
+
+    public Path getStorageRoot() {
+        return storageRoot;
+    }
+
+    /** False when the instance runs with {@code DO_NOT_TRACK=1} and {@code LEAN_CTX_TELEMETRY=0}. */
+    public boolean telemetry() {
+        return telemetry;
+    }
+
+    public boolean isTelemetry() {
+        return telemetry;
+    }
+
+    /** Fluent construction of a {@link SubprocessInstanceClient}; validated by {@link #build()}. */
+    public static final class Builder {
+        private String instanceBinary = "lean-ctx";
+        private double timeout = 30.0;
+        private Path storageRoot;
+        private boolean telemetry = true;
+
+        private Builder() {
+        }
+
+        public Builder instanceBinary(String instanceBinary) {
+            this.instanceBinary = instanceBinary;
+            return this;
+        }
+
+        public Builder instanceBinary(Path instanceBinary) {
+            this.instanceBinary = instanceBinary == null ? null : instanceBinary.toString();
+            return this;
+        }
+
+        public Builder timeout(double timeout) {
+            this.timeout = timeout;
+            return this;
+        }
+
+        /** See {@link SubprocessInstanceClient#SubprocessInstanceClient(String, double, Path, boolean)}. */
+        public Builder storageRoot(Path storageRoot) {
+            this.storageRoot = storageRoot;
+            return this;
+        }
+
+        public Builder storageRoot(String storageRoot) {
+            this.storageRoot = storageRoot == null ? null : InstanceStorage.validateStorageRoot(storageRoot);
+            return this;
+        }
+
+        public Builder telemetry(boolean telemetry) {
+            this.telemetry = telemetry;
+            return this;
+        }
+
+        public SubprocessInstanceClient build() {
+            return new SubprocessInstanceClient(instanceBinary, timeout, storageRoot, telemetry);
+        }
     }
 
     public String instanceBinary() {
@@ -334,6 +427,9 @@ public class SubprocessInstanceClient implements InstanceClient {
         environment.put("LANG", "C");
         environment.put("TZ", "UTC");
         environment.put("PYTHONHASHSEED", "0");
+        // Host-selected storage root and telemetry opt-out: a fixed allowlist,
+        // empty unless the host set the options.
+        environment.putAll(InstanceStorage.instanceEnvironment(storageRoot, telemetry));
         SessionContainment.request(environment);
         Process process;
         try {

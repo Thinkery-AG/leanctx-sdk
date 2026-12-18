@@ -82,6 +82,12 @@ ROOT_EXPORTS = {
 
 # Material change: explicit union of public context-store preview exports; private behavior retained.
 PREVIEW_EXPORTS = {
+    "PartnerContract",
+    "PartnerKey",
+    "PartnerReportResult",
+    "PartnerUsageMeter",
+    "parse_partner_contract",
+    "usage_report_body",
     "ContextPolicyEvidence",
     "DeliverySummary",
     "LineageDelivery",

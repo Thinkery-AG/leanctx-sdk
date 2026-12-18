@@ -7,15 +7,25 @@ binary's own session starter — the process an SDK gets from a real Engine —
 and the Engine's containment itself is exercised.
 """
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import shlex
+import stat
 import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
-from leanctx_sdk import AgentContext, InstanceExecutionError
+from leanctx_sdk import (
+    AgentContext,
+    ConfigurationError,
+    ContextSession,
+    ContextSource,
+    InstanceExecutionError,
+)
 from leanctx_sdk._deprecation import instance_env as _instance_env
 from leanctx_sdk.instance import SubprocessInstanceClient
 
@@ -57,6 +67,7 @@ def publish(name, value):
 
 
 publish("containment.env", os.environ.get("LEAN_CTX_SESSION_CONTAINMENT", "<absent>"))
+publish("instance.env", json.dumps(dict(os.environ), sort_keys=True))
 if MODE == "ack":
     # What a session starter writes before the Engine exists.
     sys.stdout.write('{{"leanctx_session_containment":1}}\n')
@@ -207,6 +218,145 @@ class SessionContainmentTests(unittest.TestCase):
         context = self.open(self.stand_in("ack"))
         self.assertEqual(context.session_containment, "engine-starter")
         context.close()
+
+
+# Records the environment it was started with, then answers a fixed line.
+_ENV_RECORDER = r'''
+import json, os, sys
+with open({path!r}, "w") as handle:
+    json.dump(dict(os.environ), handle, sort_keys=True)
+os.write(1, b"{{}}\n")
+'''
+
+_STORAGE_NAMES = {
+    "LEAN_CTX_CONFIG_DIR", "LEAN_CTX_DATA_DIR", "LEAN_CTX_STATE_DIR", "LEAN_CTX_CACHE_DIR",
+    "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+    "XDG_CACHE_HOME", "DO_NOT_TRACK", "LEAN_CTX_TELEMETRY",
+}
+
+
+@unittest.skipIf(os.name == "nt", "the recorder is started as a POSIX script")
+class InstanceStorageTests(unittest.TestCase):
+    """storage_root and telemetry: what the instance is started with."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.directory.name)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def recorded_env(self, **options):
+        script = os.path.join(self.root, "env-recorder.py")
+        record = os.path.join(self.root, "env.json")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("#!" + sys.executable + "\n")
+            handle.write(_ENV_RECORDER.format(path=record))
+        os.chmod(script, 0o700)
+        client = SubprocessInstanceClient(script, timeout=10.0, **options)
+        client._run("context-view", self.root, os.path.join(self.root, "request.json"))
+        with open(record, encoding="utf-8") as handle:
+            env = json.load(handle)
+        # macOS adds its text-encoding hint to every process it starts.
+        env.pop("__CF_USER_TEXT_ENCODING", None)
+        return env
+
+    def test_the_default_environment_is_unchanged(self):
+        self.assertEqual(
+            self.recorded_env(),
+            {"LANG": "C", "LC_ALL": "C", "LEAN_CTX_SESSION_CONTAINMENT": "1",
+             "PYTHONHASHSEED": "0", "TZ": "UTC"},
+        )
+
+    def test_a_storage_root_places_every_store_in_private_directories(self):
+        store = os.path.join(self.root, "store")
+        env = self.recorded_env(storage_root=store, telemetry=False)
+        for name, sub in (("LEAN_CTX_CONFIG_DIR", "config"), ("LEAN_CTX_DATA_DIR", "data"),
+                          ("LEAN_CTX_STATE_DIR", "state"), ("LEAN_CTX_CACHE_DIR", "cache"),
+                          ("HOME", "home")):
+            self.assertEqual(env[name], os.path.join(store, sub))
+            self.assertEqual(stat.S_IMODE(os.lstat(env[name]).st_mode), 0o700)
+        for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
+            self.assertTrue(env[name].startswith(os.path.join(store, "home") + os.sep))
+        self.assertEqual((env["DO_NOT_TRACK"], env["LEAN_CTX_TELEMETRY"]), ("1", "0"))
+        # An allowlist: nothing else from this process reaches the instance.
+        self.assertEqual(set(env) - _STORAGE_NAMES - {"USERPROFILE"},
+                         {"LANG", "LC_ALL", "LEAN_CTX_SESSION_CONTAINMENT", "PYTHONHASHSEED", "TZ"})
+
+    def test_telemetry_opt_out_alone_keeps_the_default_stores(self):
+        env = self.recorded_env(telemetry=False)
+        self.assertEqual((env["DO_NOT_TRACK"], env["LEAN_CTX_TELEMETRY"]), ("1", "0"))
+        self.assertFalse({"HOME", "LEAN_CTX_DATA_DIR"} & set(env))
+
+    def test_invalid_options_are_refused(self):
+        for options in ({"storage_root": "relative/store"}, {"storage_root": ""},
+                        {"storage_root": os.path.join(self.root, "missing", "store")},
+                        {"telemetry": "no"}):
+            with self.subTest(options=options), self.assertRaises(ConfigurationError):
+                SubprocessInstanceClient("lean-ctx", **options)
+        # A store directory that is a link elsewhere is refused before the start.
+        os.mkdir(os.path.join(self.root, "store"))
+        os.symlink(self.root, os.path.join(self.root, "store", "data"))
+        with self.assertRaises(ConfigurationError):
+            self.recorded_env(storage_root=os.path.join(self.root, "store"))
+        with self.assertRaises(ConfigurationError):
+            ContextSession("t", project_root=self.root, instance=SubprocessInstanceClient(),
+                           storage_root=os.path.join(self.root, "store"))
+
+    def test_agent_context_storage_root_replaces_inherited_stores(self):
+        script = os.path.join(self.root, "stand-in-engine.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("#!" + sys.executable + "\n")
+            handle.write(_STAND_IN.format(mode="serve", root=self.root))
+        os.chmod(script, 0o700)
+        store = os.path.join(self.root, "store")
+        inherited = {"LEAN_CTX_DATA_DIR": os.path.join(self.root, "inherited")}
+        with unittest.mock.patch.dict(os.environ, inherited):
+            context = AgentContext(self.root, instance_binary=script, timeout=5.0,
+                                   storage_root=store, telemetry=False)
+        try:
+            deadline = time.monotonic() + 3
+            path = os.path.join(self.root, "instance.env")
+            while not os.path.exists(path) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            env = json.loads(Path(path).read_text())
+        finally:
+            context.cancel()
+            pid = os.path.join(self.root, "descendant.pid")
+            if os.path.exists(pid):
+                try:
+                    os.kill(int(Path(pid).read_text()), 9)
+                except (ProcessLookupError, ValueError):
+                    pass
+        self.assertEqual(env["LEAN_CTX_DATA_DIR"], os.path.join(store, "data"))
+        self.assertEqual(env["HOME"], os.path.join(store, "home"))
+        self.assertEqual(env["DO_NOT_TRACK"], "1")
+
+    @unittest.skipUnless(_ENGINE_BIN, "needs a real LeanCTX instance binary (LEANCTX_INSTANCE_BIN)")
+    def test_a_real_instance_keeps_the_view_and_its_receipts_inside_the_root(self):
+        project = os.path.join(self.root, "project")
+        os.mkdir(project)
+        marker = "storage-root " + os.urandom(16).hex()
+        Path(project, "README.md").write_text(marker + "\n", encoding="utf-8")
+        store = os.path.join(self.root, "store")
+        session = ContextSession(
+            "inspect", project_root=project, storage_root=store, telemetry=False)
+        session._engine.instance_binary = _ENGINE_BIN
+        view = session.prepare(ContextSource("README.md", project_root=project))
+        self.assertIn(marker, view.require_text())
+        self.assertTrue(session.complete({"ok": True}, outcome="completed").verify())
+        written = [p for p in Path(store).rglob("*") if p.is_file()]
+        holding = [p for p in written if marker.encode() in p.read_bytes()]
+        self.assertTrue(holding, "the view text was not kept under the storage root")
+        self.assertEqual(list(Path(store, "home").iterdir()), [])
+        # The same content-addressed view is absent from every default store.
+        names = {p.name for p in holding}
+        home = Path.home()
+        for default in (home / ".lean-ctx", home / ".local/share/lean-ctx",
+                        home / "Library/Application Support/lean-ctx"):
+            for name in names:
+                self.assertFalse(
+                    (default / "engine-interface/v1/outputs" / name).exists(), default)
 
 
 @unittest.skipIf(os.name == "nt", "session containment is requested on POSIX only")

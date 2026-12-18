@@ -71,6 +71,26 @@ impl ContextSession {
         Self::new_with_configuration(task, project_root, None, None, false, Box::new(engine))
     }
 
+    /// A session on the default subprocess instance client with the host's
+    /// storage root and telemetry choice (see
+    /// [`SubprocessInstanceClient::with_storage_root`] and
+    /// [`SubprocessInstanceClient::with_telemetry`]). `None` and `true` keep
+    /// the defaults; to combine them with another client, set them on that
+    /// client and use [`Self::new_with_instance`].
+    pub fn new_with_storage(
+        task: impl AsRef<str>,
+        project_root: Option<PathBuf>,
+        storage_root: Option<&Path>,
+        telemetry: bool,
+    ) -> SdkResult<Self> {
+        let mut engine = SubprocessInstanceClient::default_client()?;
+        if let Some(root) = storage_root {
+            engine = engine.with_storage_root(root)?;
+        }
+        let engine = engine.with_telemetry(telemetry);
+        Self::new_with_configuration(task, project_root, None, None, false, Box::new(engine))
+    }
+
     #[deprecated(since = "1.3.0", note = "use with_instance")]
     pub fn with_engine(task: impl AsRef<str>, engine: Box<dyn InstanceClient>) -> SdkResult<Self> {
         Self::with_instance(task, engine)

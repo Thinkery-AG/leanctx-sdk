@@ -12,7 +12,7 @@ Direct dependencies:
   sha2 0.10.9 — MIT OR Apache-2.0
   thiserror 2.0.20 — MIT OR Apache-2.0
   ureq 2.12.1 — MIT OR Apache-2.0
-  url 2.5.4 — MIT OR Apache-2.0
+  url 2.5.9 — MIT OR Apache-2.0
   idna_adapter 1.2.0 — Apache-2.0 OR MIT
   litemap 0.7.4 — Unicode-3.0
   zeroize 1.8.1 — Apache-2.0 OR MIT
@@ -30,7 +30,7 @@ The locked transitive dependency closure includes:
   digest 0.10.7 — MIT OR Apache-2.0
   displaydoc 0.2.7 — MIT OR Apache-2.0
   find-msvc-tools 0.1.12 — MIT OR Apache-2.0
-  form_urlencoded 1.2.2 — MIT OR Apache-2.0
+  form_urlencoded 1.2.3 — MIT OR Apache-2.0
   generic-array 0.14.7 — MIT
   getrandom 0.2.17 — MIT OR Apache-2.0
   icu_collections 1.5.0 — Unicode-3.0

@@ -1,7 +1,7 @@
-# Thinkery LeanCTX SDK for Rust
+# Thinkery LeanCTX | SDK for Rust
 
 **Embed LeanCTX context control into your application.** LeanCTX is the
-**Context Gateway for AI Systems**: **Control what your AI can see.**
+**Context Gateway for AI Systems**: **Less context. More intelligence.**
 
 This Rust SDK connects your host-owned model and workflow to a local LeanCTX
 instance. Your application keeps its model, agent loop, and UI. It provides the
@@ -23,8 +23,8 @@ context.close()?;
 # Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
 ```
 
-The published SDK 1.1.1 release requires LeanCTX 3.10.1; current `main` sources
-target LeanCTX 3.12.2. Check the release-specific compatibility record before
+The published SDK 1.3.0 release requires LeanCTX 3.12.2; current `main` sources
+target LeanCTX 3.12.23. Check the release-specific compatibility record before
 choosing an instance binary. The SDK source license permits non-production use;
 production use, OEM embedding, and commercial redistribution require a separate
 written agreement signed by Thinkery AG.
@@ -95,6 +95,47 @@ establish an execution outcome. They do not invoke the local instance subprocess
 License and commercial-use terms are in `LICENSE` and
 `COMMERCIAL-LICENSE.md`; dependency notices are in `THIRD_PARTY_NOTICES`.
 
+## Storage root and telemetry
+
+The SDK starts the instance with a cleared, fixed environment (`LANG`,
+`LC_ALL`, `TZ`, `PYTHONHASHSEED`, `LEAN_CTX_SESSION_CONTAINMENT`). Without a
+storage root the instance resolves its stores from the account's home
+directory, shared by every tenant and project the host serves. A host that needs
+per-tenant or per-project isolation names one directory:
+
+```rust,no_run
+use leanctx_sdk::{AgentContext, ContextSession, SubprocessInstanceClient};
+use std::path::Path;
+
+let store = Path::new("/srv/leanctx/tenant-a");
+let client = SubprocessInstanceClient::default_client()?
+    .with_storage_root(store)?
+    .with_telemetry(false);
+let session = ContextSession::new_with_instance("inspect", None, client)?;
+// Or, on the default client:
+let session = ContextSession::new_with_storage("inspect", None, Some(store), false)?;
+let context = AgentContext::builder(".")
+    .storage_root(store)
+    .telemetry(false)
+    .open()?; // also `open_async()`
+# Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+```
+
+This is an allowlisted mapping, not an environment passthrough. A storage root
+sets exactly `LEAN_CTX_{CONFIG,DATA,STATE,CACHE}_DIR` to `<root>/{config,data,state,cache}`,
+`HOME` and `USERPROFILE` to `<root>/home`, and `XDG_CONFIG_HOME`,
+`XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` inside that home (on Windows
+also `APPDATA` and `LOCALAPPDATA`). The root must be absolute (a leading `~` is
+expanded) and its parent must exist; otherwise `ConfigurationError`. Before each
+instance start the SDK creates the root and its subdirectories with mode 0700,
+narrows a wider mode to 0700, and refuses an entry that is a symbolic link, not a
+directory, or owned by another user (`ConfigurationError`, nothing is started).
+`with_telemetry(false)` / `.telemetry(false)` sets `DO_NOT_TRACK=1` and
+`LEAN_CTX_TELEMETRY=0`. For `AgentContext` the root replaces any
+`LEAN_CTX_*_DIR` inherited from the host process, and `reconnect()` keeps both
+options. The defaults (no root, telemetry on) add nothing: the environment stays
+byte-identical to SDK 1.3.
+
 ## Process containment (session starter)
 
 On Unix the SDK starts the instance binary with `LEAN_CTX_SESSION_CONTAINMENT=1`.
@@ -133,8 +174,8 @@ read-only tenant/project-scoped access through preview::ContextStoreScope.
 The preview exports include parse_policy_evidence, parse_task_lineage,
 evidence/lineage types and the preview contract 0.1.0.
 
-This source is paired with LeanCTX 3.12.2 (published); the
-compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0 and 3.12.1. Exact public Context Store source retains the separately reported
+This source is paired with LeanCTX 3.12.23; the
+compatibility matrix also admits 3.11.0, 3.11.3, 3.11.4, 3.11.5, 3.12.0, 3.12.1, 3.12.2, 3.12.3, 3.12.6 and 3.12.7. Exact public Context Store source retains the separately reported
 F2 signed-integer overflow; correction is a later local step.
 
 ## Deprecated names (until 2.0)

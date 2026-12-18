@@ -1,5 +1,78 @@
 # Changelog
 
+## 1.4.0
+
+Adds engine 3.12.23 to the AgentContext compatibility table (all six
+languages, signed-binary evidence 6/6). New opt-in storage_root and telemetry
+options let a host place every engine store under one private directory and
+switch telemetry off; defaults are unchanged. The release gate now fails when
+the SDK does not list the engine version being released. See
+`RELEASE-NOTES-1.4.0.md`.
+
+Interface, schema and transport versions and the Stable public surface are
+unchanged.
+
+- All six packages pair with LeanCTX | OSS **3.12.23** for Agent Tools
+  (`SUPPORTED_AGENT_TOOLS_ENGINE_VERSION` and equivalents, `agent` extras
+  `==3.12.23`). The row rests on a 6/6 run against the published, signed
+  release (the retained report of 2026-12-18). Compared with
+  the published 1.3.0 (rows up to 3.12.2) the table adds 3.12.3, 3.12.6, 3.12.7
+  and 3.12.23; 3.12.4, 3.12.5 and 3.12.8 to 3.12.22 have no row and stay
+  unsupported (exact-row pairing, see `COMPATIBILITY.md`).
+- The 3.12.2 row now names its 6/6 run (`report-2026-11-05.json`, the run the
+  published 1.3.0 shipped with) instead of a pending record.
+- Storage root and telemetry, opt-in, in all six languages:
+  - Python: `storage_root=` and `telemetry=` on `SubprocessInstanceClient`,
+    `ContextSession` and `AgentContext`/`AsyncAgentContext`.
+  - TypeScript: `storageRoot` and `telemetry` options on
+    `SubprocessInstanceClient`, `ContextSession`, `AgentContext` and
+    `AsyncAgentContext` (new module `instance_storage`).
+  - Rust: `SubprocessInstanceClient::with_storage_root`/`with_telemetry`,
+    `ContextSession::new_with_storage`, `AgentContext::builder(..).storage_root(..)
+    .telemetry(..)`; the `nix` dependency enables its `user` feature
+    (`Cargo.lock` unchanged).
+  - Go: `StorageRoot` and `DisableTelemetry` on
+    `SubprocessInstanceClientOptions` (and the client fields), `SessionOptions`
+    and `AgentContextOptions`; `StorageEnvNames` lists every variable set.
+  - JVM: `storageRoot`/`telemetry` on the `SubprocessInstanceClient`,
+    `ContextSession` and `AgentContext` builders and as trailing constructor
+    parameters (also `AsyncAgentContext`).
+  - .NET: new public `InstanceOptions` record; `StorageRoot`/`Telemetry` init
+    properties on `SubprocessInstanceClient`, `ContextSession` and
+    `AsyncAgentContext`; `AgentContext.Open`/`OpenAsync` overloads taking
+    `InstanceOptions`.
+
+  A storage root puts every instance store (config, data, state, cache) and the
+  instance's home and XDG bases (plus `APPDATA`/`LOCALAPPDATA` on Windows) in
+  private 0700 directories under one host-chosen path; `telemetry` off sets
+  `DO_NOT_TRACK=1` and `LEAN_CTX_TELEMETRY=0`. A fixed allowlist, not an
+  environment passthrough; with neither option the instance environment is
+  unchanged.
+- Fixed (.NET): `AsyncAgentContext` opened without a task always failed with
+  "task must not be empty"; it now passes no task.
+- Fixed (.NET, from public 1.3.x): process-tree capture treats a process that
+  exits while it is read (procfs `ESRCH`) as ended instead of failing cleanup.
+- Rust: `leanctx_sdk::__version__` reports `1.4.0` (it still said `1.3.0`);
+  `utf8_iter`/`utf16_iter` pinned for the Rust 1.76 MSRV under `cargo package`;
+  rustls 0.23.46 (from public 1.3.x).
+- JVM: `central-publishing-maven-plugin` 0.12.0 (the fix the 1.3.0 Maven Central
+  publication needed).
+- Python Preview: partner key and usage reports (contract §42). `PartnerKey`
+  reads the cloud-issued `lcpk_` key (secret never shown); `PartnerUsageMeter`
+  counts sessions, tool calls, tokens and egress admissions per UTC day and,
+  only when the host calls `report()` and the partner's agreement opts in,
+  sends content-free, canonical, cumulative reports. Guide
+  `docs/partner-preview.md`. Python only; the other five bindings follow.
+- Release pipeline bound to the signed Engine release v3.12.23
+  (`release-candidate.yml`, `create_release_evidence.py`); release audit and
+  build requirements and the OpenAI Agents wheelhouse carry the public 1.3.x
+  dependency updates.
+- LeanCTX | OSS release gate: `scripts/check-sdk-engine-coupling.py` also checks
+  an Engine-only checkout, against `scripts/sdk-engine-pairs.json` — the
+  version tuples of the matrix only, regenerated with `--write-pairs` — so an
+  Engine release whose pair the SDK does not admit fails instead of passing as
+  "Engine-only".
+
 ## 1.3.0
 
 Instance names; Engine names deprecated until 2.0; engine interface contract
@@ -8,55 +81,10 @@ unchanged. See `RELEASE-NOTES-1.3.0.md`.
 - Python: `Instance*` names are primary; `Engine*` names, `engine_binary=`,
   `engine=`, the `leanctx_sdk.engine`/`enterprise_engine` modules and the
   `LEANCTX_ENGINE_*` variables keep working with a `DeprecationWarning`.
-- All six packages pair with LeanCTX | OSS **3.12.2** (published 2026-11-05).
-  The pair evidence was recorded against the release archives.
-- The release-candidate pipeline, the release-evidence script and the
-  release-gate tests bind the signed, published LeanCTX | OSS v3.12.2: its tag
-  commit `ffe6e95c34babc2d42a6a1cd60833c352e928b52`, its `SHA256SUMS`, and the
-  archive and binary digests for Linux x86_64 and macOS arm64. See
-  `COMPATIBILITY.md`.
-
-### Fixed
-
-- .NET: closing an agent context no longer fails with "descendants could not
-  be inspected" when an Engine child exits while its children are being read.
-  For such a task, Linux procfs answers ESRCH, an `IOException` rather than
-  `FileNotFoundException`. A process that is gone, a zombie or dead is now
-  treated as having no children.
-- Rust: `utf8_iter` and `utf16_iter` are pinned to their last Rust 1.77
-  releases (1.0.4 and 1.0.5). `cargo package` resolves without the lockfile,
-  and 1.1.0 of both requires Rust 1.83, so the 1.77 MSRV leg broke. The gateway
-  preview also satisfies the 1.77 clippy lints `format_collect` and
-  `needless_borrows_for_generic_args`, with identical output.
-- JVM: Maven Central publishing moves to `central-publishing-maven-plugin`
-  0.12.0. Under Maven 3.10, version 0.8.0 copied the installer's
-  `maven-metadata-local.xml` and `_remote.repositories` into the bundle, and
-  Central rejected the 1.3.0 upload because `com/leanctx/leanctx-sdk` had no
-  `.pom`. The 0.12.0 bundle holds only the 1.3.0 artifacts, their signatures
-  and their checksums.
-
-### Security
-
-- The certified OpenAI Agents 0.8.4 wheelhouse is re-certified with
-  **certifi 2026.10.18** (was 2026.7.22, PYSEC-2026-4320) and **mcp 1.30.0**
-  (was 1.29.1, CVE-2026-59951, CVE-2026-116684, CVE-2026-116685 and
-  CVE-2026-116686).
-  - Both are the official PyPI `py3-none-any` wheels, and mcp 1.30.0 declares
-    the same dependencies as 1.29.1. The closure therefore stays at 41
-    artifacts, and `openai-agents` 0.8.4 still admits it (`mcp<2,>=1.19.0`).
-  - The new artifacts digest is
-    `42bb55a09b16a50016a09000ca335f19d7e1d18c8b9a5ba8ae2274fa16998626`.
-  - `pip-audit` finds no known vulnerability in the closure. `validate_wheelhouse`
-    and `dependency_wheel_audit` pass for all 41 wheels (2384 entries), so the
-    audit policy is unchanged.
-  - The release-audit tooling pins certifi 2026.10.18 as well.
-- The release tooling and the Rust lockfile no longer carry advised versions:
-  `filelock` 4.2.1 (was 3.32.4) and `msgpack` 1.2.3 (was 1.2.1) in the audit
-  tooling, `setuptools` 84.1.0 (was 83.0.0) in the build tooling, and
-  `rustls` 0.23.46 (was 0.23.45, still within the Rust 1.77 MSRV) in
-  `packages/rust/Cargo.lock`. Every requirement keeps all of its PyPI file
-  hashes, both files install with `--require-hashes` on Python 3.11, and
-  `pip-audit` finds no known vulnerability in either.
+- All six packages pair with LeanCTX | OSS 3.12.2 for Agent Tools; the 3.12.2
+  matrix row rests on a 6/6 run against the published release
+  (`report-2026-11-05.json`). Earlier rows stay admitted. (The 3.12.3, 3.12.6
+  and 3.12.7 rows were added on `main` after the release and ship with 1.4.0.)
 
 ## Unreleased (1.2.0)
 

@@ -1,8 +1,8 @@
-# LeanCTX SDK
+# LeanCTX | SDK
 
 **Embed LeanCTX context control into your application.**
 
-LeanCTX is the **Context Gateway for AI Systems**. **Control what your AI can see.**
+LeanCTX is the **Context Gateway for AI Systems**. **Less context. More intelligence.**
 The SDK lets an application select task-relevant context, apply the controls
 supported by its integration, and inspect the resulting output and evidence.
 Your application keeps its model, workflow, and user interface.
@@ -49,25 +49,26 @@ project-jailed files, cache, search, patches, approved commands
 
 ## Install
 
-The public SDK 1.1.1 release uses Engine 3.10.1 and its companion wheels. The
-current `main` source targets Engine 3.12.2. Install the public Python SDK and
+The public SDK 1.3.0 release uses Engine 3.12.2 and its companion wheels. The
+current `main` source is the unreleased SDK 1.4.0 candidate and targets Engine
+3.12.23. Install the public Python SDK and
 Engine together with:
 
-> These commands install the published SDK 1.1.1, which requires Engine
-> 3.10.1. Current `main` sources target Engine 3.12.2; package version metadata
+> These commands install the published SDK 1.3.0, which requires Engine
+> 3.12.2. Current `main` sources (unreleased 1.4.0 candidate) target Engine 3.12.23; package version metadata
 > alone does not identify a published artifact. See
 > [COMPATIBILITY.md](COMPATIBILITY.md#main-unreleased).
 
 Standard Engine:
 
 ```bash
-python -m pip install "thinkery-leanctx-sdk[agent]==1.1.1"
+python -m pip install "thinkery-leanctx-sdk[agent]==1.3.0"
 ```
 
 With the certified OpenAI Agents integration:
 
 ```bash
-python -m pip install "thinkery-leanctx-sdk[agent,openai-agents]==1.1.1"
+python -m pip install "thinkery-leanctx-sdk[agent,openai-agents]==1.3.0"
 ```
 
 CUDA and Windows-GNU builds use the documented `agent-cuda` and
@@ -77,8 +78,8 @@ CUDA and Windows-GNU builds use the documented `agent-cuda` and
 
 All six language SDKs implement the five Stable lifecycle primitives and the
 separate Stable Agent Tools surface. The table describes current `main` source
-compatibility. The published SDK 1.1.1 release requires Engine 3.10.1; current
-`main` targets Engine 3.12.2. Registry publication is per artifact and must be
+compatibility. The published SDK 1.3.0 release requires Engine 3.12.2; current
+`main` (unreleased 1.4.0 candidate) targets Engine 3.12.23. Registry publication is per artifact and must be
 verified at that registry.
 
 | Runtime | Package source | Package identity |
@@ -160,8 +161,8 @@ the Engine's raw-output baseline; they are not a promise for every workload.
 The five SDK 1.0 lifecycle primitives remain available unchanged:
 `ContextSession`, `ContextSource`, `ContextView`, `ContextPlan`, and
 `ContextReceipt`. Stable Agent Tools is a separate API surface. The published
-SDK 1.1.1 requires Agent Tools Interface v1 from Engine 3.10.1; current `main`
-targets Engine 3.12.2. The older context-view/recover Engine Interface v1
+SDK 1.3.0 requires Agent Tools Interface v1 from Engine 3.12.2; current `main`
+targets Engine 3.12.23. The older context-view/recover Engine Interface v1
 remains separate.
 
 See:
